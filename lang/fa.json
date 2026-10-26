@@ -756,5 +756,8 @@
     "This permanently deletes the tenant, its bots, conversations, and knowledge. Staff accounts are deactivated. This cannot be undone.": "مستأجر، ربات‌ها، گفتگوها و دانش آن برای همیشه حذف می‌شوند. حساب‌های کارکنان غیرفعال می‌شوند. این کار قابل بازگشت نیست.",
     "Enable this tenant to restore staff access and public chat.": "برای بازیابی دسترسی کارکنان و گفتگوی عمومی، این مستأجر را فعال کنید.",
     "No tenants yet.": "هنوز مستأجری وجود ندارد.",
-    "Users": "کاربران"
+    "Users": "کاربران",
+    "Lead capture and handover": "جمع‌آوری سرنخ و ارجاع به پشتیبان",
+    "Collect visitor contact details and notify your team about new leads and conversations handed over to a human.": "اطلاعات تماس بازدیدکنندگان را جمع‌آوری کنید و تیم خود را از سرنخ‌های جدید و گفتگوهای ارجاع‌شده به پشتیبان انسانی باخبر کنید.",
+    "Receives emails for new leads and when a conversation is handed over to a human. Leave blank to disable both notifications.": "ایمیل‌های سرنخ‌های جدید و ارجاع گفتگو به پشتیبان انسانی به این نشانی ارسال می‌شوند. برای غیرفعال کردن هر دو اعلان، خالی بگذارید."
 }

@@ -211,8 +211,8 @@ export default function Form({ bot, widgetSnippet = null, integrationTypes = [] 
 
                     <section className="rounded-lg bg-white p-6 shadow dark:bg-gray-800">
                         <SectionHeading
-                            title={t("Lead capture")}
-                            description={t("Collect visitor contact details when the bot cannot answer confidently, and notify your team by email.")}
+                            title={t("Lead capture and handover")}
+                            description={t("Collect visitor contact details and notify your team about new leads and conversations handed over to a human.")}
                         />
                         <div className="mt-5 space-y-5">
                             <FormField
@@ -222,7 +222,7 @@ export default function Form({ bot, widgetSnippet = null, integrationTypes = [] 
                                 onChange={(value) => setData('notification_email', value)}
                                 error={errors.notification_email}
                                 placeholder={t("sales@example.com")}
-                                hint={t("Receives an email when a visitor submits their contact details.")}
+                                hint={t("Receives emails for new leads and when a conversation is handed over to a human. Leave blank to disable both notifications.")}
                             />
                             <ContactFieldGroup
                                 label={t("Fields to collect")}

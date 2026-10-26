@@ -756,5 +756,8 @@
     "This permanently deletes the tenant, its bots, conversations, and knowledge. Staff accounts are deactivated. This cannot be undone.": "سيُحذف المستأجر وروبوتاته ومحادثاته ومعرفته نهائيًا. ستُعطّل حسابات الموظفين. لا يمكن التراجع عن هذا الإجراء.",
     "Enable this tenant to restore staff access and public chat.": "فعّل هذا المستأجر لاستعادة وصول الموظفين والدردشة العامة.",
     "No tenants yet.": "لا يوجد مستأجرون بعد.",
-    "Users": "المستخدمون"
+    "Users": "المستخدمون",
+    "Lead capture and handover": "جمع العملاء المحتملين والتحويل إلى موظف",
+    "Collect visitor contact details and notify your team about new leads and conversations handed over to a human.": "اجمع بيانات اتصال الزوار وأبلغ فريقك بالعملاء المحتملين الجدد والمحادثات المحوّلة إلى موظف دعم.",
+    "Receives emails for new leads and when a conversation is handed over to a human. Leave blank to disable both notifications.": "يتلقى رسائل بريد إلكتروني للعملاء المحتملين الجدد وعند تحويل محادثة إلى موظف دعم. اتركه فارغًا لتعطيل كلا الإشعارين."
 }

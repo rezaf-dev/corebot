@@ -756,5 +756,8 @@
     "This permanently deletes the tenant, its bots, conversations, and knowledge. Staff accounts are deactivated. This cannot be undone.": "Questa azione elimina definitivamente il tenant, i suoi bot, le conversazioni e le conoscenze. Gli account del personale vengono disattivati. L’azione è irreversibile.",
     "Enable this tenant to restore staff access and public chat.": "Attiva questo tenant per ripristinare l’accesso del personale e la chat pubblica.",
     "No tenants yet.": "Nessun tenant ancora.",
-    "Users": "Utenti"
+    "Users": "Utenti",
+    "Lead capture and handover": "Acquisizione contatti e passaggio a un operatore",
+    "Collect visitor contact details and notify your team about new leads and conversations handed over to a human.": "Raccogli i recapiti dei visitatori e avvisa il tuo team dei nuovi contatti e delle conversazioni passate a un operatore.",
+    "Receives emails for new leads and when a conversation is handed over to a human. Leave blank to disable both notifications.": "Riceve email per i nuovi contatti e quando una conversazione viene passata a un operatore. Lascia vuoto per disattivare entrambe le notifiche."
 }

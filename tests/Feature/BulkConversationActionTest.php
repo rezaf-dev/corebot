@@ -50,6 +50,29 @@ it('deletes selected chats and their messages while keeping other chats', functi
     $this->assertModelExists($untouched);
 });
 
+it('returns to the inbox when deleting the open conversation and when stale polling requests it', function () {
+    $chat = $this->chats[0];
+    $url = route('conversations.show', $chat);
+
+    $this->actingAs($this->admin)->from($url)->withHeader('X-Inertia', 'true')
+        ->delete(route('conversations.destroy', $chat))
+        ->assertStatus(303)->assertRedirect(route('conversations.index'));
+
+    $this->get($url)->assertRedirect(route('conversations.index'));
+    $this->withoutHeader('X-Inertia')->get(route('conversations.index'))->assertSuccessful()
+        ->assertInertia(fn (Assert $page) => $page->where('conversation', null));
+});
+
+it('clears the open conversation after bulk deletion', function () {
+    $this->actingAs($this->admin)->from(route('conversations.show', $this->chats[0]))
+        ->post(route('conversations.bulk-action'), [
+            'action' => 'delete', 'conversation_ids' => $this->chats->modelKeys(), 'filters' => ['tab' => 'all'],
+        ])->assertRedirect(route('conversations.index', ['tab' => 'all']));
+
+    $this->get(route('conversations.index', ['tab' => 'all']))->assertSuccessful()
+        ->assertInertia(fn (Assert $page) => $page->where('conversation', null)->has('conversations.data', 0));
+});
+
 it('rejects agent bulk actions even on their own assigned conversations', function (string $action) {
     $agent = User::factory()->create(['tenant_id' => $this->tenant->id, 'role' => 'agent']);
     $this->chats[0]->update(['assigned_to' => $agent->id]);

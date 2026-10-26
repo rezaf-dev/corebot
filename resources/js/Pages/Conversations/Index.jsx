@@ -45,6 +45,7 @@ export default function Inbox({
     const listRef = useRef(null);
     const savedListScroll = useRef(0);
     const previousFilters = useRef(JSON.stringify(filters));
+    const pollingCancel = useRef(null);
     const query = { ...filters, page: conversations.current_page };
     const visibleIds = conversations.data.map((item) => item.id);
     const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
@@ -63,19 +64,30 @@ export default function Inbox({
         setBulkError('');
         router.post(route('conversations.bulk-action'), { action, conversation_ids: selectedIds, filters }, {
             preserveScroll: true,
+            onBefore: pausePolling,
             onStart: () => setBusy(true),
             onSuccess: () => {
                 setSelectedIds([]);
                 setSelectionMode(false);
             },
             onError: () => setBulkError(t('Unable to update the selection. Refresh and try again.')),
-            onFinish: () => setBusy(false),
+            onFinish: () => {
+                setBusy(false);
+                startPolling();
+            },
         });
     };
-    usePoll(5000, {
+    const { stop: stopPolling, start: startPolling } = usePoll(5000, {
         only: ['conversations', 'counts', 'conversation', 'staff'],
         preserveScroll: true,
+        onCancelToken: (token) => { pollingCancel.current = token.cancel; },
+        onFinish: () => { pollingCancel.current = null; },
     });
+    function pausePolling() {
+        stopPolling();
+        pollingCancel.current?.();
+        pollingCancel.current = null;
+    }
     useEffect(() => {
         const current = JSON.stringify(filters);
         if (previousFilters.current !== current) {
@@ -659,7 +671,9 @@ export default function Inbox({
                             {conversation.can_delete && (
                                 <button
                                     className={`${button} mt-6 text-red-600 dark:text-red-400`}
+                                    disabled={busy}
                                     onClick={() => {
+                                        if (busy) return;
                                         if (
                                             window.confirm(
                                                 t(
@@ -672,6 +686,14 @@ export default function Inbox({
                                                     'conversations.destroy',
                                                     conversation.id,
                                                 ),
+                                                {
+                                                    onBefore: pausePolling,
+                                                    onStart: () => setBusy(true),
+                                                    onFinish: () => {
+                                                        setBusy(false);
+                                                        startPolling();
+                                                    },
+                                                },
                                             );
                                     }}
                                 >

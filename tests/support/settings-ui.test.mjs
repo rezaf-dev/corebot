@@ -5,6 +5,7 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { transformWithOxc } from 'vite';
 import { setLocalization, t } from '../../resources/js/localization.js';
+import { resolveWidgetText } from '../../resources/js/widget-settings.js';
 
 // Render the real JSX and invoke its controls with a small state harness.
 // This needs no additional browser or DOM dependency.
@@ -24,9 +25,10 @@ async function pageHarness(path, name, overrides = {}) {
             return React.createElement(type, props, ...children);
         } },
         t,
+        resolveWidgetText,
         useState: (initial) => {
             const index = cursor++;
-            if (!(index in states)) states[index] = initial;
+            if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
             return [states[index], (value) => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
         },
         useEffect: (callback, deps) => {
@@ -36,10 +38,11 @@ async function pageHarness(path, name, overrides = {}) {
         },
         useLayoutEffect: () => {},
         useRef: (initial) => ({ current: initial }),
-        usePoll: () => {},
+        usePoll: () => ({ stop: () => {}, start: () => {} }),
         currentLocale: () => 'en',
         useMemo: (callback) => callback(),
-        useForm: (initial) => {
+        useForm: (initial, remembered) => {
+            initial = remembered ?? initial;
             data ??= initial;
             return { data, setData: (key, value) => { data = typeof key === 'string' ? { ...data, [key]: value } : key; }, errors: {}, setDefaults: () => {} };
         },
@@ -81,13 +84,12 @@ const defaults = {
 };
 const props = { defaults, bots: [{ id: 1, name: 'Support bot', widget_url: '/widget.js', widget_config: {} }], positions: ['bottom-right', 'top-left'], icons: ['chat', 'help', 'support', 'assistant'], languages: [{ code: 'en', native_name: 'English', direction: 'ltr' }] };
 let html = widget.render(props);
-assert.match(html, /id="advanced-widget-settings" hidden=""/);
 assert.match(html, /lg:sticky lg:top-6/);
-assert.match(html, /Type your message…/, 'chat preview should show even when initial state is closed');
+assert.ok(widget.button('Show chat'), 'closed previews should offer a chat toggle');
 assert.match(html, /value="assistant"[^>]*>دستیار/, 'translated icon labels must retain stable values');
-widget.button('Advanced settings').onClick();
+widget.button('Show chat').onClick();
 html = widget.render(props);
-assert.doesNotMatch(html, /id="advanced-widget-settings" hidden=""/);
+assert.match(html, /Type your message…/, 'opening the preview should show the chat');
 widget.control('primary_color_picker').onChange({ target: { value: '#ff0000' } });
 widget.button('Show launcher').onClick();
 html = widget.render(props);
@@ -99,6 +101,9 @@ assert.match(widget.render({ ...props, bots: [] }), /href="\/routes\/bots.create
 
 const bot = await pageHarness('resources/js/Pages/Bots/Form.jsx', 'Form');
 html = bot.render({ bot: null });
+assert.match(html, /Lead capture and handover/);
+assert.match(html, /Receives emails for new leads and when a conversation is handed over to a human/);
+assert.match(html, /Leave blank to disable both notifications/);
 assert.match(html, /id="advanced-bot-settings" hidden=""/);
 bot.button('Advanced settings').onClick();
 assert.doesNotMatch(bot.render({ bot: null }), /id="advanced-bot-settings" hidden=""/);
@@ -134,10 +139,16 @@ assert.doesNotMatch(html, /href="\/routes\/ai-settings.edit"/, 'platform admins 
 let capabilities = { configure: true, platform: false };
 let request;
 let confirmed = false;
+let pollingOptions;
+const pollingEvents = [];
 const inbox = await pageHarness('resources/js/Pages/Conversations/Index.jsx', 'Inbox', {
     usePage: () => ({ props: { auth: { capabilities } } }),
     router: { on: () => () => {}, post: (...args) => { request = args; } },
     window: { confirm: () => confirmed },
+    usePoll: (_interval, options) => {
+        pollingOptions = options;
+        return { stop: () => pollingEvents.push('stop'), start: () => pollingEvents.push('start') };
+    },
 });
 const inboxProps = {
     conversations: { current_page: 1, last_page: 1, data: [
@@ -168,6 +179,11 @@ assert.equal(request, undefined, 'cancelled delete must never send a request');
 confirmed = true;
 inbox.button('Delete selected').onClick();
 assert.equal(request[1].action, 'delete');
+pollingOptions.onCancelToken({ cancel: () => pollingEvents.push('cancel') });
+request[2].onBefore();
+assert.deepEqual(pollingEvents, ['stop', 'cancel'], 'deletion must stop polling and cancel the request for the open conversation');
+request[2].onFinish();
+assert.deepEqual(pollingEvents, ['stop', 'cancel', 'start'], 'polling should resume after the redirected visit finishes');
 request[2].onError();
 assert.match(inbox.render(inboxProps), /Unable to update the selection/);
 inbox.controls().find((control) => control.tag === 'input' && control.type === 'checkbox' && control['aria-label'] === undefined && control.onChange && control.checked === false).onChange({ target: { checked: true } });
@@ -183,3 +199,32 @@ capabilities = { configure: false, platform: false };
 html = inbox.render(inboxProps);
 assert.doesNotMatch(html, /Select conversation|Resolve selected|Delete selected/);
 console.log('Navigation, country and bulk action interaction checks passed.');
+
+const deletionEvents = [];
+let deletionRequest;
+let deletionPoll;
+const openInbox = await pageHarness('resources/js/Pages/Conversations/Index.jsx', 'Inbox', {
+    usePage: () => ({ props: { auth: { capabilities: { configure: true } } } }),
+    router: { on: () => () => {}, delete: (...args) => { deletionRequest = args; } },
+    window: { confirm: () => true },
+    usePoll: (_interval, options) => {
+        deletionPoll = options;
+        return { stop: () => deletionEvents.push('stop'), start: () => deletionEvents.push('start') };
+    },
+});
+const openProps = { ...inboxProps, conversation: {
+    id: 1, can_delete: true, can_manage: false, status: 'open', support_mode: 'human',
+    messages: [], history: [], bot: { name: 'Support' },
+} };
+openInbox.render(openProps);
+deletionPoll.onCancelToken({ cancel: () => deletionEvents.push('cancel') });
+openInbox.button('Delete').onClick();
+assert.equal(deletionRequest[0], '/routes/conversations.destroy');
+deletionRequest[1].onBefore();
+deletionRequest[1].onStart();
+assert.deepEqual(deletionEvents, ['stop', 'cancel']);
+openInbox.render(openProps);
+assert.equal(openInbox.button('Delete').disabled, true, 'prevent duplicate deletion while the redirect is pending');
+deletionRequest[1].onFinish();
+assert.deepEqual(deletionEvents, ['stop', 'cancel', 'start']);
+console.log('Open conversation deletion polling checks passed.');

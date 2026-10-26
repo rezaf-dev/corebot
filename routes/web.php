@@ -65,7 +65,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::post('/conversations/bulk-actions', [ConversationController::class, 'bulkAction'])->name('conversations.bulk-action');
     Route::get('/conversations', [ConversationController::class, 'index'])->name('conversations.index');
-    Route::get('/conversations/{conversation}', [ConversationController::class, 'show'])->name('conversations.show');
+    Route::get('/conversations/{conversation}', [ConversationController::class, 'show'])->name('conversations.show')
+        ->missing(fn () => redirect()->route('conversations.index'));
     Route::get('/conversations/{conversation}/messages', [ConversationController::class, 'messages'])->name('conversations.messages.index');
     Route::post('/conversations/{conversation}/messages', [ConversationController::class, 'storeMessage'])->name('conversations.messages.store');
     Route::patch('/conversations/{conversation}', [ConversationController::class, 'update'])->name('conversations.update');

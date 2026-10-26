@@ -756,5 +756,8 @@
     "This permanently deletes the tenant, its bots, conversations, and knowledge. Staff accounts are deactivated. This cannot be undone.": "Bu işlem kiracıyı, botlarını, konuşmalarını ve bilgi kaynaklarını kalıcı olarak siler. Personel hesapları devre dışı bırakılır. Bu işlem geri alınamaz.",
     "Enable this tenant to restore staff access and public chat.": "Personel erişimini ve herkese açık sohbeti yeniden açmak için bu kiracıyı etkinleştirin.",
     "No tenants yet.": "Henüz kiracı yok.",
-    "Users": "Kullanıcılar"
+    "Users": "Kullanıcılar",
+    "Lead capture and handover": "Potansiyel müşteri toplama ve temsilciye aktarma",
+    "Collect visitor contact details and notify your team about new leads and conversations handed over to a human.": "Ziyaretçilerin iletişim bilgilerini toplayın ve ekibinizi yeni potansiyel müşteriler ve temsilciye aktarılan görüşmeler hakkında bilgilendirin.",
+    "Receives emails for new leads and when a conversation is handed over to a human. Leave blank to disable both notifications.": "Yeni potansiyel müşteriler ve temsilciye aktarılan görüşmeler için e-posta alır. Her iki bildirimi de kapatmak için boş bırakın."
 }
