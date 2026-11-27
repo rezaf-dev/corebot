@@ -437,6 +437,36 @@ function setAvatarContent(element, avatarUrl, fallback, initialClass = '') {
 }
 /* PROMPT_HELPERS_END */
 
+/* CATALOG_HELPERS_START */
+function catalogWebUrl(value) {
+    if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return null;
+    try {
+        const parsed = new URL(value);
+        if (parsed.username || parsed.password) return null;
+        return parsed.href;
+    } catch { return null; }
+}
+
+function catalogMarkup(catalogs) {
+    return catalogs.slice(0, 3).filter((catalog) => catalog?.type === 'catalog' && Array.isArray(catalog.items)).map((catalog) => {
+        const title = typeof catalog.title === 'string' ? '<p class="crm-ai-catalog-title">' + escapeHtml(catalog.title) + '</p>' : '';
+        const items = catalog.items.slice(0, 12).filter((item) => typeof item?.title === 'string').map((item) => {
+            const image = catalogWebUrl(item.image_url);
+            const url = catalogWebUrl(item.url);
+            const text = (key, tag, css) => typeof item[key] === 'string' ? '<' + tag + ' class="' + css + '">' + escapeHtml(item[key]) + '</' + tag + '>' : '';
+            return '<article class="crm-ai-catalog-card">'
+                + (image ? '<img class="crm-ai-catalog-image" src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '')
+                + '<div class="crm-ai-catalog-details">' + text('title', 'h4', 'crm-ai-catalog-item-title')
+                + text('subtitle', 'p', 'crm-ai-catalog-subtitle') + text('description', 'p', 'crm-ai-catalog-description')
+                + text('price', 'p', 'crm-ai-catalog-price')
+                + (url ? '<a class="crm-ai-catalog-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(typeof item.button_label === 'string' ? item.button_label : item.title) + '</a>' : '')
+                + '</div></article>';
+        }).join('');
+        return '<section class="crm-ai-catalog">' + title + items + '</section>';
+    }).join('');
+}
+/* CATALOG_HELPERS_END */
+
 /* LOCALIZATION_HELPERS_START */
 function createWidgetLocalization(initial) {
     let settings = initial || { locale: 'en', direction: 'ltr', translations: {} };
@@ -468,6 +498,20 @@ function createWidgetLocalization(initial) {
     const storageKey = 'crm_ai_bot_' + botKey;
     const state = JSON.parse(localStorage.getItem(storageKey) || '{}');
     const initialPreferredLocale = state.locale || script?.dataset.locale;
+    let identityRevision = 0;
+    let identityProvider = (window.CorebotSettings?.[botKey] || window.CorebotSettings)?.identityToken || null;
+    window.Corebot = window.Corebot || {};
+    window.Corebot[botKey] = {
+        async setIdentity(provider) {
+            identityRevision++;
+            resetConversation(state.conversation_id);
+            identityProvider = provider;
+            state.visitor_id = crypto.randomUUID();
+            delete state.identity_subject;
+            localStorage.setItem(storageKey, JSON.stringify(state));
+            if (isOpen) await startConversation();
+        },
+    };
     let configRequestSequence = 0;
     let isChangingLanguage = false;
     let latestManualMessageId = 0;
@@ -622,17 +666,21 @@ function createWidgetLocalization(initial) {
             const assistant = add('assistant', '', { loading: true });
             setLoading(true);
 
+            const messageConversationId = state.conversation_id;
+            const messageIdentityRevision = identityRevision;
             try {
                 try {
                     await streamMessage(text, assistant);
                 } catch (error) {
-                    if (error.conversationReset) throw error;
+                    if (messageIdentityRevision !== identityRevision || (!error.conversationReset && messageConversationId !== state.conversation_id)) throw identityChangedError();
+                    if (error.conversationReset || error.authenticationRejected) throw error;
                     const res = await post('/message', { conversation_id: state.conversation_id, message: text, page: pageContext() });
                     if (res.human_support) {
                         applySupportMode('human');
                         showHumanSupportAcknowledgement(assistant);
                     } else {
                         setBubbleText(assistant, res.message);
+                        renderCatalogs(assistant, res.catalogs);
                     }
                     if (shouldPromptContact(res)) showContact('fallback');
                 }
@@ -640,9 +688,15 @@ function createWidgetLocalization(initial) {
             } catch (error) {
                 if (error.conversationReset) {
                     input.value = text;
-                    if (attempt === 0) continue;
+                    if (error.identityChanged) {
+                        add('assistant', t('Your account changed. Please send your message again.'));
+                    } else if (attempt === 0) {
+                        continue;
+                    }
                 } else {
-                    setBubbleText(assistant, t("Support is unavailable right now. Please try again later."));
+                    setBubbleText(assistant, error.authenticationRejected
+                        ? t('Your session could not be verified. Please sign in again or refresh the page.')
+                        : t("Support is unavailable right now. Please try again later."));
                 }
                 return;
             } finally {
@@ -777,6 +831,7 @@ function createWidgetLocalization(initial) {
         if (!hasMessages()) {
             showWelcomeMessage();
         }
+        let restartForIdentity = false;
 
         try {
             const res = await post('/start', startPayload());
@@ -798,7 +853,8 @@ function createWidgetLocalization(initial) {
             if (res.collect_contact_on_start && !contactConfig.has_contact && contactConfig.fields.length) {
                 showContact('start');
             }
-        } catch {
+        } catch (error) {
+            restartForIdentity = Boolean(error.conversationReset);
             showWelcomeMessage(t("Unable to start chat. Please refresh and try again."));
             state.conversation_id = null;
             delete state.conversation_token;
@@ -807,6 +863,7 @@ function createWidgetLocalization(initial) {
         } finally {
             isStarting = false;
             setLoading(false);
+            if (restartForIdentity && isOpen) await startConversation();
         }
     }
 
@@ -909,16 +966,52 @@ function createWidgetLocalization(initial) {
         return true;
     }
 
+    async function currentIdentityToken() {
+        const revision = identityRevision;
+        const value = typeof identityProvider === 'function' ? await identityProvider() : identityProvider;
+        if (revision !== identityRevision) throw identityChangedError();
+        if (value != null && typeof value !== 'string') throw new Error('Identity provider must return a token or null');
+        const token = value || null;
+        let subject = null;
+        if (token) {
+            const part = token.split('.')[1];
+            const bytes = Uint8Array.from(atob(part.replace(/-/g, '+').replace(/_/g, '/')), (character) => character.charCodeAt(0));
+            const claims = JSON.parse(new TextDecoder().decode(bytes));
+            if (typeof claims.sub !== 'string' || !claims.sub) throw new Error('Invalid identity token');
+            subject = claims.sub;
+        }
+        if ((state.identity_subject || null) !== subject) {
+            identityRevision++;
+            resetConversation(state.conversation_id);
+            state.visitor_id = crypto.randomUUID();
+            state.identity_subject = subject;
+            localStorage.setItem(storageKey, JSON.stringify(state));
+        }
+        return token;
+    }
+
+    function identityChangedError() {
+        const error = new Error('The logged-in user changed. Please send your message again.');
+        error.conversationReset = true;
+        error.identityChanged = true;
+        return error;
+    }
+
     async function post(path, body) {
+        const identityToken = await currentIdentityToken();
+        const revision = identityRevision;
+        if (body.conversation_id && body.conversation_id !== state.conversation_id) throw identityChangedError();
         const response = await fetch(apiBase + path, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ bot_public_key: botKey, conversation_token: state.conversation_token, locale: widgetLocalization.locale(), ...body }),
+            body: JSON.stringify({ bot_public_key: botKey, conversation_token: state.conversation_token, locale: widgetLocalization.locale(), ...body, identity_token: identityToken }),
         });
 
+        if (revision !== identityRevision) throw identityChangedError();
         if (!response.ok) {
             const error = new Error('Request failed');
             error.status = response.status;
+            error.authenticationRejected = [401, 403, 422].includes(response.status);
             error.conversationReset = response.status === 404 && Boolean(body.conversation_id);
             if (error.conversationReset) resetConversation(body.conversation_id);
             try {
@@ -929,7 +1022,9 @@ function createWidgetLocalization(initial) {
             throw error;
         }
 
-        return response.json();
+        const result = await response.json();
+        if (revision !== identityRevision) throw identityChangedError();
+        return result;
     }
 
     function startManualMessagePolling() {
@@ -979,11 +1074,14 @@ function createWidgetLocalization(initial) {
 
     async function streamMessage(text, node) {
         const conversationId = state.conversation_id;
+        const identityToken = await currentIdentityToken();
+        if (conversationId !== state.conversation_id) throw identityChangedError();
         const response = await fetch(apiBase + '/message/stream', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
             body: JSON.stringify({
                 bot_public_key: botKey,
+                identity_token: identityToken,
                 conversation_token: state.conversation_token,
                 conversation_id: conversationId,
                 locale: widgetLocalization.locale(),
@@ -995,6 +1093,7 @@ function createWidgetLocalization(initial) {
         if (!response.ok || !response.body) {
             const error = new Error('Stream failed');
             error.status = response.status;
+            error.authenticationRejected = [401, 403, 422].includes(response.status);
             error.conversationReset = response.status === 404 && Boolean(conversationId);
             if (error.conversationReset) resetConversation(conversationId);
             throw error;
@@ -1006,6 +1105,7 @@ function createWidgetLocalization(initial) {
         let hasContent = false;
         let humanSupport = false;
         let pendingDelta = '';
+        let catalogs = [];
         let renderFrame = null;
 
         const flushPendingDelta = () => {
@@ -1018,6 +1118,10 @@ function createWidgetLocalization(initial) {
 
         while (true) {
             const { value, done } = await reader.read();
+            if (conversationId !== state.conversation_id) {
+                await reader.cancel();
+                throw identityChangedError();
+            }
             if (done) break;
 
             buffer += decoder.decode(value, { stream: true });
@@ -1040,6 +1144,7 @@ function createWidgetLocalization(initial) {
                     }
                 }
 
+                if (payload.type === 'meta' && Array.isArray(payload.catalogs)) catalogs = payload.catalogs;
                 if (payload.type === 'meta' && payload.human_support) {
                     humanSupport = true;
                     applySupportMode('human');
@@ -1061,6 +1166,8 @@ function createWidgetLocalization(initial) {
         if (hasContent) {
             setBubbleText(node, getBubble(node)?.dataset.rawText || '');
         }
+
+        renderCatalogs(node, catalogs);
 
         if (humanSupport && !hasContent) {
             showHumanSupportAcknowledgement(node);
@@ -1616,6 +1723,18 @@ function createWidgetLocalization(initial) {
             submitFeedback(messageId, button.dataset.feedback);
         });
         (node.querySelector('.crm-ai-message-content') || node).appendChild(feedback);
+    }
+
+    function renderCatalogs(node, catalogs) {
+        if (!Array.isArray(catalogs) || !catalogs.length) return;
+        const content = node.querySelector('.crm-ai-message-content');
+        if (!content) return;
+        content.querySelector('.crm-ai-catalogs')?.remove();
+        const container = document.createElement('div');
+        container.className = 'crm-ai-catalogs';
+        container.innerHTML = catalogMarkup(catalogs);
+        content.appendChild(container);
+        scrollToBottom();
     }
 
     function getBubble(node) {
@@ -2255,6 +2374,14 @@ function createWidgetLocalization(initial) {
                 background: var(--crm-bg);
             }
             .crm-ai-contact.is-visible { display: block; }
+            .crm-ai-catalogs { display: grid; gap: 12px; margin-top: 10px; min-width: 0; }
+            .crm-ai-catalog { display: grid; gap: 10px; }
+            .crm-ai-catalog-title, .crm-ai-catalog-item-title, .crm-ai-catalog-price { font-weight: 600; margin: 0; }
+            .crm-ai-catalog-card { display: flex; gap: 12px; padding: 12px; background: var(--crm-surface); border: 1px solid var(--crm-border); border-radius: 12px; overflow: hidden; }
+            .crm-ai-catalog-image { width: 64px; height: 90px; object-fit: cover; border-radius: 5px; flex-shrink: 0; }
+            .crm-ai-catalog-details { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+            .crm-ai-catalog-subtitle, .crm-ai-catalog-description { margin: 0; color: var(--crm-muted); }
+            .crm-ai-catalog-link { color: var(--crm-accent); font-weight: 600; }
             .crm-ai-panel--contact .crm-ai-msgs {
                 padding-bottom: 8px;
             }

@@ -26,6 +26,9 @@ async function pageHarness(path, name, overrides = {}) {
         } },
         t,
         resolveWidgetText,
+        WidgetIdentitySettings: () => null,
+        usePage: () => ({ props: { auth: { capabilities: { configure: true } } } }),
+        SecondaryButton: ({ children, ...props }) => React.createElement('button', props, children),
         useState: (initial) => {
             const index = cursor++;
             if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
@@ -228,3 +231,21 @@ assert.equal(openInbox.button('Delete').disabled, true, 'prevent duplicate delet
 deletionRequest[1].onFinish();
 assert.deepEqual(deletionEvents, ['stop', 'cancel', 'start']);
 console.log('Open conversation deletion polling checks passed.');
+
+const identity = await pageHarness('resources/js/Components/WidgetIdentitySettings.jsx', 'WidgetIdentitySettings');
+html = identity.render({ bot: { id: 1, public_key: 'bot_test', identity_configured: true } });
+assert.match(html, /Identity verification is configured/);
+assert.match(html, /identityToken: async/);
+assert.match(html, /identity.user_id/);
+assert.match(html, /id="identity_secret"/);
+const identityAgent = await pageHarness('resources/js/Components/WidgetIdentitySettings.jsx', 'WidgetIdentitySettings', {
+    usePage: () => ({ props: { auth: { capabilities: { configure: false } } } }),
+});
+assert.equal(identityAgent.render({ bot: { id: 1, public_key: 'bot_test' } }), '');
+const cards = await pageHarness('resources/js/Components/ChatCatalogCards.jsx', 'ChatCatalogCards', { URL });
+html = cards.render({ catalogs: [{ type: 'catalog', items: [{ title: '<script>bad</script>', url: 'javascript:bad', image_url: 'data:bad' }, { title: 'Book', url: 'https://example.com/book', price: '$19' }] }] });
+assert.ok(!html.includes('<script>'));
+assert.ok(!html.includes('javascript:'));
+assert.ok(!html.includes('data:bad'));
+assert.match(html, /href="https:\/\/example.com\/book"/);
+console.log('Identity setup and support catalog rendering passed.');

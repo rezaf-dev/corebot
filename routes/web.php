@@ -73,6 +73,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/conversations/{conversation}', [ConversationController::class, 'destroy'])->name('conversations.destroy');
 
     Route::get('/widget-install', WidgetInstallController::class)->name('widget.install');
+    Route::put('/widget-install/{bot}/identity', [WidgetInstallController::class, 'updateIdentity'])->name('widget.identity.update');
     Route::put('/widget-install/{bot}', [WidgetInstallController::class, 'update'])->name('widget.install.update');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

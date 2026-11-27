@@ -1,3 +1,4 @@
+import ChatCatalogCards from '@/Components/ChatCatalogCards';
 import { currentLocale, t } from '@/localization';
 
 export function MessageBubble({ message }) {
@@ -53,6 +54,7 @@ export function MessageBubble({ message }) {
                 >
                     <MarkdownMessage content={message.content} />
                 </div>
+                {isAssistant && <ChatCatalogCards catalogs={message.metadata?.catalogs} />}
                 {isSystem && (
                     <p className="mt-2 text-xs opacity-75">
                         {t('System instructions (not shown to visitors)')}

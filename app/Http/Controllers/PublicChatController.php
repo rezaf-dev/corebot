@@ -10,6 +10,7 @@ use App\Services\Leads\LeadCaptureService;
 use App\Services\Rag\ChatAnswerService;
 use App\Support\BotContactConfig;
 use App\Support\Localization;
+use App\Support\WidgetIdentity;
 use Generator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,7 +39,10 @@ class PublicChatController extends Controller
         $widgetLocalization = $localization->widgetLocalization($data['locale'] ?? null, $bot);
         $widget = $localization->widgetConfig($bot, $widgetLocalization['locale']);
 
-        $priorContact = $this->priorVisitorContact($bot, $data['visitor_id'] ?? null);
+        $identity = app(WidgetIdentity::class)->verify($bot, $request->input('identity_token'));
+        $priorContact = $identity === null
+            ? $this->priorVisitorContact($bot, $data['visitor_id'] ?? null)
+            : ['visitor_name' => $identity['name'] ?? null, 'visitor_email' => $identity['email'] ?? null];
         $ipAddress = $clientIp->resolve($request);
         $geo = $geoIp->lookup($ipAddress);
 
@@ -48,6 +52,7 @@ class PublicChatController extends Controller
             'tenant_id' => $bot->tenant_id,
             'bot_id' => $bot->id,
             'visitor_id' => $data['visitor_id'] ?? null,
+            'verified_identity' => $identity,
             'public_session_token' => hash('sha256', $conversationToken),
             'visitor_name' => $priorContact['visitor_name'] ?? null,
             'visitor_email' => $priorContact['visitor_email'] ?? null,
@@ -226,12 +231,16 @@ class PublicChatController extends Controller
 
     private function publicConversation(Bot $bot, int $conversationId, string $conversationToken): ChatConversation
     {
-        return ChatConversation::query()
+        $conversation = ChatConversation::query()
             ->whereKey($conversationId)
             ->where('tenant_id', $bot->tenant_id)
             ->where('bot_id', $bot->id)
             ->where('public_session_token', hash('sha256', $conversationToken))
             ->firstOrFail();
+
+        app(WidgetIdentity::class)->authorize(request(), $bot, $conversation);
+
+        return $conversation;
     }
 
     /**
@@ -260,6 +269,7 @@ class PublicChatController extends Controller
         $prior = ChatConversation::query()
             ->where('bot_id', $bot->id)
             ->where('visitor_id', $visitorId)
+            ->whereNull('verified_identity')
             ->where(function ($query): void {
                 $query->whereNotNull('visitor_name')
                     ->orWhereNotNull('visitor_email')

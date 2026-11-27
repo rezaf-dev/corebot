@@ -52,6 +52,8 @@ class StoreBotIntegrationRequest extends FormRequest
                     }
                 },
             ],
+            'config.requires_identity' => ['boolean', Rule::prohibitedIf($type !== 'webhook' && $this->boolean('config.requires_identity'))],
+            'config.display_response' => ['boolean'],
             'config.method' => ['nullable', Rule::in(['POST', 'PUT', 'PATCH'])],
             'config.to_email' => ['nullable', 'email', 'max:255'],
             'config.subject' => ['nullable', 'string', 'max:255'],

@@ -29,7 +29,8 @@ const streamFunction = widgetSource.slice(widgetSource.indexOf('    async functi
     let delivered = false;
     let acknowledged = false;
     let mode;
-    const context = vm.createContext({
+    const context = vm.createContext({ identityRevision: 0,
+        currentIdentityToken: async () => null, renderCatalogs: () => {},
         fetch: async () => ({ ok: true, body: { getReader: () => ({ read: async () => { if (delivered) return { done: true }; delivered = true; return { value: new TextEncoder().encode(events), done: false }; } }) } }),
         TextDecoder, apiBase: '/api', botKey: 'bot', state: { conversation_id: 1, conversation_token: 'token' }, widgetLocalization: { locale: () => 'en' }, pageContext: () => ({}),
         applySupportMode: (value) => { mode = value; }, shouldPromptContact: () => false,
@@ -46,7 +47,8 @@ const streamFunction = widgetSource.slice(widgetSource.indexOf('    async functi
     const pollFunction = widgetSource.slice(widgetSource.indexOf('    async function pollManualMessages('), widgetSource.indexOf('    function applySupportMode('));
     let requests = 0;
     let added = 0;
-    const context = vm.createContext({
+    const context = vm.createContext({ identityRevision: 0,
+        currentIdentityToken: async () => null, renderCatalogs: () => {},
         state: { conversation_id: 1, conversation_token: 'token' }, manualMessageRequestRunning: false, latestManualMessageId: 0,
         post: async () => { requests++; return { support_mode: 'human', messages: [{ id: 1, content: 'Hello' }] }; },
         applySupportMode: () => {}, add: () => { added++; }, isOpen: true,
@@ -61,7 +63,8 @@ const streamFunction = widgetSource.slice(widgetSource.indexOf('    async functi
 
 const acknowledgementFunction = widgetSource.slice(widgetSource.indexOf('    function showHumanSupportAcknowledgement('), widgetSource.indexOf('    async function streamMessage('));
 let acknowledgement;
-const acknowledgementContext = vm.createContext({
+const acknowledgementContext = vm.createContext({ identityRevision: 0,
+        currentIdentityToken: async () => null, renderCatalogs: () => {},
     t: (key) => 'translated: ' + key,
     setBubbleText: (node, text) => { acknowledgement = text; },
 });
@@ -79,7 +82,8 @@ for (const locale of ['en', 'fa', 'ar', 'tr', 'it', 'es']) {
     let submit;
     let acknowledged = false;
     let mode;
-    const context = vm.createContext({
+    const context = vm.createContext({ identityRevision: 0,
+        currentIdentityToken: async () => null, renderCatalogs: () => {},
         form: { addEventListener: (_, handler) => { submit = handler; } },
         isLoading: false, isStarting: false,
         input: { value: 'Help' }, state: { conversation_id: 1, conversation_token: 'token' },
@@ -104,7 +108,8 @@ for (const locale of ['en', 'fa', 'ar', 'tr', 'it', 'es']) {
     let delivered = false;
     let reply;
     const bubble = { dataset: { rawText: '' } };
-    const context = vm.createContext({
+    const context = vm.createContext({ identityRevision: 0,
+        currentIdentityToken: async () => null, renderCatalogs: () => {},
         fetch: async () => ({ ok: true, body: { getReader: () => ({ read: async () => {
             if (delivered) return { done: true };
             delivered = true;

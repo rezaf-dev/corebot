@@ -14,7 +14,7 @@ const EMPTY_INTEGRATION = {
     description: '',
     enabled: true,
     allowed_domains: '',
-    config: { url: '', method: 'POST', to_email: '', subject: '' },
+    config: { url: '', method: 'POST', to_email: '', subject: '', requires_identity: false, display_response: false },
     credentials: { bearer_token: '' },
 };
 
@@ -44,6 +44,8 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                 method: integration.config?.method || 'POST',
                 to_email: integration.config?.to_email || '',
                 subject: integration.config?.subject || '',
+                requires_identity: Boolean(integration.config?.requires_identity),
+                display_response: Boolean(integration.config?.display_response),
             },
             credentials: { bearer_token: '' },
         });
@@ -263,6 +265,28 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                                 className="mt-1 block w-full"
                                 placeholder={editingId !== 'new' ? t("Leave blank to keep existing") : ''}
                             />
+                        </div>
+                    )}
+
+                    {showMethod && (
+                        <div>
+                            <label className="flex items-center gap-3">
+                                <Checkbox checked={form.data.config.requires_identity} onChange={(event) => form.setData('config', { ...form.data.config, requires_identity: event.target.checked })} />
+                                <span className="text-sm text-gray-900 dark:text-white">{t('Requires logged-in user')}</span>
+                            </label>
+                            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{t('Configure visitor identity on the Widget installation page. Webhooks receive verified identity.user_id separately from AI arguments. Your endpoint must authorize each action.')}</p>
+                            <InputError message={form.errors['config.requires_identity']} className="mt-1" />
+                        </div>
+                    )}
+                    {showUrl && (
+                        <div className="space-y-3">
+                            <label className="flex items-center gap-3">
+                                <Checkbox checked={form.data.config.display_response} onChange={(event) => form.setData('config', { ...form.data.config, display_response: event.target.checked })} />
+                                <span className="text-sm text-gray-900 dark:text-white">{t('Display catalog cards from response')}</span>
+                            </label>
+                            <p className="text-xs text-gray-500 dark:text-gray-400">{t('Return this JSON from your endpoint to show books, products, or other items. Up to 12 items per catalog; links and images must use HTTP or HTTPS.')}</p>
+                            <pre className="max-h-72 overflow-auto rounded-lg bg-gray-950 p-4 text-xs text-gray-100">{JSON.stringify({ chat: { type: 'catalog', title: 'Book catalog', items: [{ title: 'The Art of Reading', subtitle: 'Alex Morgan', description: 'A guide for curious readers.', price: '$19.00', image_url: 'https://example.com/book.jpg', url: 'https://example.com/books/1', button_label: 'View book' }] } }, null, 2)}</pre>
+                            <InputError message={form.errors['config.display_response']} className="mt-1" />
                         </div>
                     )}
 

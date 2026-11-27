@@ -8,6 +8,7 @@ use App\Models\BotIntegration;
 use App\Models\ChatConversation;
 use App\Models\IntegrationActionLog;
 use App\Services\Leads\LeadCaptureService;
+use App\Support\ChatCatalog;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use InvalidArgumentException;
@@ -40,12 +41,27 @@ class IntegrationExecutor
         ]);
 
         try {
+            if ($integration->bot_id !== $bot->id || $integration->tenant_id !== $bot->tenant_id
+                || $conversation->bot_id !== $bot->id || $conversation->tenant_id !== $bot->tenant_id) {
+                throw new InvalidArgumentException('Integration and conversation must belong to this bot.');
+            }
+            if (($integration->resolvedConfig()['requires_identity'] ?? false)
+                && (! filled($bot->identity_secret) || ! isset($conversation->verified_identity['sub']) || ($conversation->verified_identity['exp'] ?? 0) <= now()->timestamp)) {
+                throw new InvalidArgumentException('This action requires a currently authenticated user.');
+            }
             $result = match ($integration->integrationType()) {
                 IntegrationType::Webhook => $this->runWebhook($bot, $conversation, $integration, $arguments),
                 IntegrationType::CreateLead => $this->runCreateLead($bot, $conversation, $arguments),
                 IntegrationType::SendEmail => $this->runSendEmail($bot, $conversation, $integration, $arguments),
                 IntegrationType::HttpGet => $this->runHttpGet($integration, $arguments),
             };
+
+            if (($integration->resolvedConfig()['display_response'] ?? false) && isset($result['body']) && count($conversation->catalogs) < 3) {
+                $catalog = app(ChatCatalog::class)->fromResponse($result['body']);
+                if ($catalog !== null) {
+                    $conversation->catalogs[] = $catalog;
+                }
+            }
 
             $log->update([
                 'response_status' => $result['status'] ?? null,
@@ -88,6 +104,10 @@ class IntegrationExecutor
 
     public function test(BotIntegration $integration, Bot $bot): array
     {
+        if ($integration->resolvedConfig()['requires_identity'] ?? false) {
+            throw new InvalidArgumentException('Test this integration from an authenticated widget conversation.');
+        }
+
         $conversation = $bot->conversations()->make([
             'tenant_id' => $bot->tenant_id,
             'bot_id' => $bot->id,
@@ -149,10 +169,15 @@ class IntegrationExecutor
                 'visitor_email' => $conversation->visitor_email,
                 'visitor_phone' => $conversation->visitor_phone,
             ],
+            'identity' => $conversation->verified_identity === null ? null : [
+                'user_id' => $conversation->verified_identity['sub'],
+                'name' => $conversation->verified_identity['name'] ?? null,
+                'email' => $conversation->verified_identity['email'] ?? null,
+            ],
             'arguments' => $arguments,
         ];
 
-        $request = Http::timeout(15)
+        $request = Http::connectTimeout(5)->timeout(15)->withoutRedirecting()
             ->withHeaders($this->httpHeaders($integration));
 
         $response = match ($method) {
@@ -242,7 +267,7 @@ class IntegrationExecutor
 
         $query = is_array($arguments['query'] ?? null) ? $arguments['query'] : [];
 
-        $response = Http::timeout(15)
+        $response = Http::connectTimeout(5)->timeout(15)->withoutRedirecting()
             ->withHeaders($this->httpHeaders($integration))
             ->get($url, $query);
 
@@ -252,7 +277,7 @@ class IntegrationExecutor
 
         return [
             'status' => $response->status(),
-            'body' => str($response->body())->limit(8000)->toString(),
+            'body' => $response->body(),
             'message' => 'HTTP GET completed.',
         ];
     }

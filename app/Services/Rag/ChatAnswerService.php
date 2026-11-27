@@ -36,6 +36,7 @@ class ChatAnswerService
 
     public function answer(Bot $bot, ChatConversation $conversation, string $userMessage, array $pageContext = []): array
     {
+        $conversation->catalogs = [];
         $this->receiveVisitorMessage($bot, $conversation, $userMessage);
 
         if ($conversation->support_mode === 'human') {
@@ -60,7 +61,7 @@ class ChatAnswerService
             return $this->fallback($bot, $conversation, $userMessage, 'Chat completion failed.');
         }
 
-        $assistant = $this->publishAssistant($bot, $conversation, $answer, ['source_chunk_ids' => $chunks->pluck('id')->all()]);
+        $assistant = $this->publishAssistant($bot, $conversation, $answer, ['source_chunk_ids' => $chunks->pluck('id')->all(), 'catalogs' => $conversation->catalogs]);
         if (! $assistant) {
             return $this->humanResponse();
         }
@@ -80,6 +81,7 @@ class ChatAnswerService
 
         return $this->withContactMeta($bot, $conversation, [
             'message' => $answer,
+            'catalogs' => $conversation->catalogs,
             'fallback' => false,
             'chat_message_id' => $assistant->id,
             'sources' => $chunks->map(fn ($chunk) => [
@@ -93,6 +95,7 @@ class ChatAnswerService
 
     public function stream(Bot $bot, ChatConversation $conversation, string $userMessage, array $pageContext = []): Generator
     {
+        $conversation->catalogs = [];
         $this->receiveVisitorMessage($bot, $conversation, $userMessage);
 
         if ($conversation->support_mode === 'human') {
@@ -165,7 +168,7 @@ class ChatAnswerService
             return;
         }
 
-        $assistant = $this->publishAssistant($bot, $conversation, $answer, ['source_chunk_ids' => $chunks->pluck('id')->all()]);
+        $assistant = $this->publishAssistant($bot, $conversation, $answer, ['source_chunk_ids' => $chunks->pluck('id')->all(), 'catalogs' => $conversation->catalogs]);
         if (! $assistant) {
             $this->recordDeliveredText($bot, $conversation, $deliveredText);
             yield $this->streamEvent('meta', $this->humanResponse());
@@ -188,6 +191,7 @@ class ChatAnswerService
         defer(fn () => RetrievalLog::create($retrievalLog));
 
         $meta = $this->withContactMeta($bot, $conversation, [
+            'catalogs' => $conversation->catalogs,
             'fallback' => false,
             'chat_message_id' => $assistant->id,
             'sources' => $chunks->map(fn ($chunk) => [
@@ -203,6 +207,7 @@ class ChatAnswerService
             'needs_contact' => $meta['needs_contact'],
             'chat_message_id' => $meta['chat_message_id'],
             'sources' => $meta['sources'],
+            'catalogs' => $meta['catalogs'],
         ]);
         yield $this->streamEvent('done');
     }
@@ -451,6 +456,7 @@ class ChatAnswerService
 
 
 Interactive widget actions:
+- Some integrations return a chat catalog rendered as cards directly in the widget. When such a result is available, briefly introduce it; do not invent cards or repeat every item.
 - When offering a small set of choices, end with up to three short Markdown reply links, such as [Sales](reply:Sales) [Support](reply:Support). The widget renders these as buttons and sends the chosen text as the visitor's next message. Percent-encode the reply text after reply: when it contains spaces or special characters. Use the visitor's language for labels and replies.
 - When suggesting contact, use descriptive Markdown links: [Email us](mailto:support@example.com), [Call us](tel:+15551234567), or [WhatsApp](https://wa.me/15551234567). These are format examples, never contact details to offer. Use only actual contact details supplied in the knowledge base or verified tool results. Only offer WhatsApp for a number explicitly identified as a WhatsApp contact, using its full international number without punctuation, or use the provided WhatsApp URL.
 - Contact links open the visitor's email, phone, or WhatsApp app; they do not send anything automatically. Do not claim that clicking a button completes a booking, purchase, or other external action.

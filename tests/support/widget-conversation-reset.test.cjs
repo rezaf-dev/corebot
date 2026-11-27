@@ -12,7 +12,7 @@ function harness(fetch) {
     const cleared = [];
     const bubbles = [];
     let submit;
-    const context = vm.createContext({
+    const context = vm.createContext({ identityRevision: 0,
         state: { conversation_id: 7, conversation_token: 'old-token', visitor_id: 'visitor', locale: 'tr', welcome_message: 'Old welcome', has_contact: true },
         contactConfig: { has_contact: true, countryCode: 'TR' },
         manualMessagePolling: 42, latestManualMessageId: 100, manualMessageRequestRunning: false,
@@ -20,6 +20,7 @@ function harness(fetch) {
         localStorage: { setItem: (key, value) => stored.set(key, JSON.parse(value)) }, storageKey: 'chat',
         hideContact: () => {}, renderContactForm: () => {}, applySupportMode: () => {}, clearUnreadNotification: () => {},
         showWelcomeMessage: () => { bubbles.length = 0; },
+        identityProvider: null, renderCatalogs: () => {},
         fetch, apiBase: '/api', botKey: 'bot', widgetLocalization: { locale: () => 'tr' },
         form: { addEventListener: (_, handler) => { submit = handler; } },
         isLoading: false, isStarting: false, isOpen: true, input: { value: 'New question' },
@@ -95,8 +96,10 @@ function delivered() {
     let resolvePoll;
     const stalePoll = harness(() => new Promise((resolve) => { resolvePoll = resolve; }));
     const pending = stalePoll.context.pollManualMessages();
+    await new Promise((resolve) => setImmediate(resolve));
     stalePoll.context.resetConversation(7);
     await stalePoll.context.startConversation();
+    await new Promise((resolve) => setImmediate(resolve));
     resolvePoll({ ok: true, json: async () => ({ support_mode: 'human', messages: [{ id: 101, content: 'Old reply' }] }) });
     await pending;
     assert.equal(stalePoll.bubbles.length, 0, 'old replies do not enter the new chat');

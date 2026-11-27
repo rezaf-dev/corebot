@@ -64,3 +64,22 @@ it('forbids integration management for other tenants', function () {
         ])
         ->assertForbidden();
 });
+
+it('saves authenticated webhook and catalog response options', function () {
+    $bot = Bot::factory()->create();
+    $admin = User::factory()->create(['tenant_id' => $bot->tenant_id, 'role' => 'tenant_admin']);
+    $this->actingAs($admin)->post(route('bots.integrations.store', $bot), [
+        'type' => 'webhook', 'name' => 'My book catalog', 'enabled' => true,
+        'config' => ['url' => 'https://api.example.com/catalog', 'requires_identity' => true, 'display_response' => true],
+        'credentials' => ['bearer_token' => 'service-secret'],
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    $integration = $bot->integrations()->firstOrFail();
+    expect($integration->resolvedConfig()['requires_identity'])->toBeTrue()
+        ->and($integration->resolvedConfig()['display_response'])->toBeTrue();
+    $this->put(route('bots.integrations.update', [$bot, $integration]), [
+        'type' => 'webhook', 'name' => 'Updated catalog',
+        'config' => ['url' => 'https://api.example.com/catalog', 'requires_identity' => true, 'display_response' => true],
+        'credentials' => ['bearer_token' => ''],
+    ])->assertRedirect()->assertSessionHasNoErrors();
+    expect($integration->fresh()->resolvedCredentials()['bearer_token'])->toBe('service-secret');
+});

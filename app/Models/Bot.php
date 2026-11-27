@@ -32,11 +32,14 @@ use Illuminate\Support\Str;
     'notification_email',
     'collect_contact_on_start',
     'widget_config',
+    'identity_secret',
 ])]
 class Bot extends Model
 {
     /** @use HasFactory<BotFactory> */
     use HasFactory;
+
+    protected $hidden = ['identity_secret'];
 
     public const DEFAULT_SYSTEM_PROMPT = <<<'PROMPT'
 You are a CRM support assistant.
@@ -113,6 +116,7 @@ PROMPT;
             'use_tenant_ai_settings' => 'boolean',
             'allowed_domains' => 'array',
             'widget_config' => 'array',
+            'identity_secret' => 'encrypted',
             'temperature' => 'decimal:2',
             'similarity_threshold' => 'decimal:3',
             'collect_visitor_email' => 'boolean',

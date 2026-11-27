@@ -6,6 +6,7 @@ use App\Http\Requests\StoreChatMessageFeedbackRequest;
 use App\Models\Bot;
 use App\Models\ChatConversation;
 use App\Models\ChatMessageFeedback;
+use App\Support\WidgetIdentity;
 use Illuminate\Http\JsonResponse;
 
 class PublicChatFeedbackController extends Controller
@@ -20,6 +21,7 @@ class PublicChatFeedbackController extends Controller
             ->where('bot_id', $bot->id)
             ->where('public_session_token', hash('sha256', $data['conversation_token']))
             ->firstOrFail();
+        app(WidgetIdentity::class)->authorize($request, $bot, $conversation);
         abort_unless($conversation->messages()->whereKey($data['chat_message_id'])->where('role', 'assistant')->exists(), 404);
 
         ChatMessageFeedback::updateOrCreate(

@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'tenant_id',
     'bot_id',
     'visitor_id',
+    'verified_identity',
     'public_session_token',
     'visitor_name',
     'visitor_email',
@@ -44,6 +45,9 @@ class ChatConversation extends Model
 {
     /** @use HasFactory<ChatConversationFactory> */
     use HasFactory;
+
+    /** @var list<array<string, mixed>> */
+    public array $catalogs = [];
 
     protected $attributes = ['support_mode' => 'ai', 'status' => 'open', 'language_detected' => false];
 
@@ -91,6 +95,7 @@ class ChatConversation extends Model
     protected function casts(): array
     {
         return [
+            'verified_identity' => 'array',
             'language_detected' => 'boolean',
             'resolved_at' => 'datetime',
             'contact_notified_at' => 'datetime',

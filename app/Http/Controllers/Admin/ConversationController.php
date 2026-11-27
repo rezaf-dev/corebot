@@ -35,12 +35,12 @@ class ConversationController extends Controller
         $limit = min(1000, max(50, (int) $request->query('message_limit', 50)));
         $conversation->load(['bot:id,name', 'assignee:id,name']);
         $messages = $conversation->messages()->latest('id')->limit($limit)->get(['id', 'conversation_id', 'role', 'content', 'metadata', 'created_at'])->reverse()->values();
-        $data = $conversation->only(['id', 'tenant_id', 'bot_id', 'visitor_id', 'visitor_name', 'visitor_email', 'visitor_phone', 'source_url', 'status', 'support_mode', 'assigned_to', 'handoff_reason', 'country_name', 'city', 'language', 'created_at', 'updated_at']);
+        $data = $conversation->only(['id', 'tenant_id', 'bot_id', 'visitor_id', 'verified_identity', 'visitor_name', 'visitor_email', 'visitor_phone', 'source_url', 'status', 'support_mode', 'assigned_to', 'handoff_reason', 'country_name', 'city', 'language', 'created_at', 'updated_at']);
         $data['bot'] = $conversation->bot;
         $data['assignee'] = $conversation->assignee;
         $data['messages'] = $messages->map(fn ($message) => [
             ...$message->only(['id', 'role', 'content', 'created_at']),
-            'metadata' => Arr::only($message->metadata ?? [], ['admin_name']),
+            'metadata' => Arr::only($message->metadata ?? [], ['admin_name', 'catalogs']),
         ]);
         $data['has_older_messages'] = $conversation->messages()->count() > $messages->count();
         $data['message_limit'] = $limit;
@@ -74,7 +74,7 @@ class ConversationController extends Controller
             'has_more' => $messages->count() > 50,
             'messages' => $messages->take(50)->reverse()->values()->map(fn ($message) => [
                 ...$message->only(['id', 'role', 'content', 'created_at']),
-                'metadata' => Arr::only($message->metadata ?? [], ['admin_name']),
+                'metadata' => Arr::only($message->metadata ?? [], ['admin_name', 'catalogs']),
             ]),
         ]);
     }

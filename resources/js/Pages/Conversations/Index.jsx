@@ -563,6 +563,9 @@ export default function Inbox({
                             </div>
                             <dl className="mt-5 flex flex-col gap-4">
                                 {[
+                                    ['Verified user ID', conversation.verified_identity?.sub],
+                                    ['Verified name', conversation.verified_identity?.name],
+                                    ['Verified email', conversation.verified_identity?.email],
                                     ['Visitor name', conversation.visitor_name],
                                     ['Email', conversation.visitor_email],
                                     ['Phone', conversation.visitor_phone],
