@@ -31,6 +31,7 @@ class IntegrationExecutor
         BotIntegration $integration,
         array $arguments,
     ): string {
+        $startedAt = hrtime(true);
         $log = IntegrationActionLog::create([
             'tenant_id' => $bot->tenant_id,
             'bot_id' => $bot->id,
@@ -50,10 +51,10 @@ class IntegrationExecutor
                 throw new InvalidArgumentException('This action requires a currently authenticated user.');
             }
             $result = match ($integration->integrationType()) {
-                IntegrationType::Webhook => $this->runWebhook($bot, $conversation, $integration, $arguments),
+                IntegrationType::Webhook => $this->runWebhook($bot, $conversation, $integration, $arguments, $log),
                 IntegrationType::CreateLead => $this->runCreateLead($bot, $conversation, $arguments),
                 IntegrationType::SendEmail => $this->runSendEmail($bot, $conversation, $integration, $arguments),
-                IntegrationType::HttpGet => $this->runHttpGet($integration, $arguments),
+                IntegrationType::HttpGet => $this->runHttpGet($integration, $arguments, $log),
             };
 
             if (($integration->resolvedConfig()['display_response'] ?? false) && isset($result['body']) && count($conversation->catalogs) < 3) {
@@ -65,7 +66,7 @@ class IntegrationExecutor
 
             $log->update([
                 'response_status' => $result['status'] ?? null,
-                'response_body' => isset($result['body']) ? str($result['body'])->limit(4000)->toString() : null,
+                'response_body' => $this->loggedBody($result['body'] ?? $result['message'] ?? ''),
             ]);
 
             return json_encode($this->toolResponse($result), JSON_THROW_ON_ERROR);
@@ -76,6 +77,11 @@ class IntegrationExecutor
                 'success' => false,
                 'message' => $e->getMessage(),
             ], JSON_THROW_ON_ERROR);
+        } finally {
+            $log->update([
+                'duration_ms' => (int) ((hrtime(true) - $startedAt) / 1_000_000),
+                'completed_at' => now(),
+            ]);
         }
     }
 
@@ -120,7 +126,7 @@ class IntegrationExecutor
             IntegrationType::Webhook => $this->testWebhook($bot, $conversation, $integration),
             IntegrationType::CreateLead => ['ok' => true, 'message' => 'Create lead integration is configured.'],
             IntegrationType::SendEmail => $this->testSendEmail($bot, $integration),
-            IntegrationType::HttpGet => $this->testHttpGet($integration),
+            IntegrationType::HttpGet => $this->testHttpGet($integration, $bot, $conversation),
         };
     }
 
@@ -133,6 +139,7 @@ class IntegrationExecutor
         ChatConversation $conversation,
         BotIntegration $integration,
         array $arguments,
+        ?IntegrationActionLog $log = null,
     ): array {
         $config = $integration->resolvedConfig();
         $url = (string) ($config['url'] ?? '');
@@ -177,6 +184,12 @@ class IntegrationExecutor
             'arguments' => $arguments,
         ];
 
+        $log?->update(['request_details' => [
+            'method' => $method,
+            'url' => $this->loggedUrl($url),
+            'payload' => $this->redactPayload($payload),
+        ]]);
+
         $request = Http::connectTimeout(5)->timeout(15)->withoutRedirecting()
             ->withHeaders($this->httpHeaders($integration));
 
@@ -186,6 +199,8 @@ class IntegrationExecutor
             'PATCH' => $request->patch($url, $payload),
             default => throw new InvalidArgumentException('Unsupported webhook method.'),
         };
+
+        $log?->update(['response_status' => $response->status(), 'response_body' => $this->loggedBody($response->body())]);
 
         if (! $response->successful()) {
             throw new InvalidArgumentException('Webhook returned HTTP '.$response->status().'.');
@@ -246,7 +261,7 @@ class IntegrationExecutor
      * @param  array<string, mixed>  $arguments
      * @return array{status: int, body: string, message: string}
      */
-    private function runHttpGet(BotIntegration $integration, array $arguments): array
+    private function runHttpGet(BotIntegration $integration, array $arguments, ?IntegrationActionLog $log = null): array
     {
         $config = $integration->resolvedConfig();
         $urlTemplate = (string) ($config['url'] ?? '');
@@ -267,9 +282,17 @@ class IntegrationExecutor
 
         $query = is_array($arguments['query'] ?? null) ? $arguments['query'] : [];
 
+        $log?->update(['request_details' => [
+            'method' => 'GET',
+            'url' => $this->loggedUrl($url),
+            'query' => $this->redactPayload($query),
+        ]]);
+
         $response = Http::connectTimeout(5)->timeout(15)->withoutRedirecting()
             ->withHeaders($this->httpHeaders($integration))
             ->get($url, $query);
+
+        $log?->update(['response_status' => $response->status(), 'response_body' => $this->loggedBody($response->body())]);
 
         if (! $response->successful()) {
             throw new InvalidArgumentException('HTTP GET returned '.$response->status().'.');
@@ -287,7 +310,10 @@ class IntegrationExecutor
      */
     private function testWebhook(Bot $bot, ChatConversation $conversation, BotIntegration $integration): array
     {
-        $this->runWebhook($bot, $conversation, $integration, ['test' => true]);
+        $result = json_decode($this->run($bot, $conversation, $integration, ['test' => true]), true, flags: JSON_THROW_ON_ERROR);
+        if (! $result['success']) {
+            throw new InvalidArgumentException($result['message']);
+        }
 
         return ['ok' => true, 'message' => 'Webhook test request succeeded.'];
     }
@@ -310,9 +336,12 @@ class IntegrationExecutor
     /**
      * @return array{ok: bool, message: string}
      */
-    private function testHttpGet(BotIntegration $integration): array
+    private function testHttpGet(BotIntegration $integration, Bot $bot, ChatConversation $conversation): array
     {
-        $this->runHttpGet($integration, ['query' => ['test' => '1']]);
+        $result = json_decode($this->run($bot, $conversation, $integration, ['query' => ['test' => '1']]), true, flags: JSON_THROW_ON_ERROR);
+        if (! $result['success']) {
+            throw new InvalidArgumentException($result['message']);
+        }
 
         return ['ok' => true, 'message' => 'HTTP GET test request succeeded.'];
     }
@@ -349,14 +378,34 @@ class IntegrationExecutor
      */
     private function redactPayload(array $payload): array
     {
-        $redacted = $payload;
-
-        foreach (['password', 'token', 'api_key', 'secret'] as $key) {
-            if (array_key_exists($key, $redacted)) {
-                $redacted[$key] = '[redacted]';
-            }
+        $redacted = [];
+        foreach ($payload as $key => $value) {
+            $sensitive = preg_match('/password|token|secret|api[_-]?key|authorization|cookie/i', (string) $key);
+            $redacted[$key] = $sensitive ? '[redacted]' : (is_array($value) ? $this->redactPayload($value) : $value);
         }
 
         return $redacted;
+    }
+
+    private function loggedBody(string $body): string
+    {
+        $decoded = json_decode($body, true);
+        if (is_array($decoded)) {
+            $body = json_encode($this->redactPayload($decoded), JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+
+        return str($body)->limit(16000)->toString();
+    }
+
+    private function loggedUrl(string $url): string
+    {
+        $parts = parse_url($url);
+        $safe = ($parts['scheme'] ?? 'https').'://'.($parts['host'] ?? '').(isset($parts['port']) ? ':'.$parts['port'] : '').($parts['path'] ?? '');
+        if (isset($parts['query'])) {
+            parse_str($parts['query'], $query);
+            $safe .= '?'.http_build_query($this->redactPayload($query));
+        }
+
+        return $safe;
     }
 }

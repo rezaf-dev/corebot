@@ -13,6 +13,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'conversation_id',
     'tool_name',
     'request_payload',
+    'request_details',
+    'duration_ms',
+    'completed_at',
     'response_status',
     'response_body',
     'error',
@@ -43,6 +46,8 @@ class IntegrationActionLog extends Model
     {
         return [
             'request_payload' => 'array',
+            'request_details' => 'array',
+            'completed_at' => 'datetime',
         ];
     }
 }

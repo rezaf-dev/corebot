@@ -1,16 +1,14 @@
 <?php
 
-use App\Ai\Agents\TenantChatAgent;
 use App\Models\ApplicationSetting;
 use App\Models\Bot;
 use App\Models\ChatConversation;
-use App\Models\Tenant;
 use App\Services\AI\OpenAIService;
+use App\Services\Conversations\ConversationLanguageResolver;
 use App\Services\Rag\ChatAnswerService;
 use App\Services\Rag\SearchResult;
 use App\Services\Rag\SemanticSearchService;
 use App\Support\Localization;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 use Laravel\Ai\Responses\Data\Meta;
 use Laravel\Ai\Responses\StreamableAgentResponse;
@@ -25,90 +23,74 @@ beforeEach(function () {
     ]);
 });
 
-it('preserves language for city names and short answers and switches for clear language changes', function (bool $streaming) {
+it('selects and persists language in the main response without a classification request', function (bool $streaming) {
     config(['rag.history_message_limit' => 0]);
-    ApplicationSetting::factory()->create(['enabled_locales' => ['en'], 'default_locale' => 'en']);
-    $this->bot->update(['widget_config' => ['enabled_locales' => ['en'], 'default_locale' => 'en']]);
     $ai = $this->mock(OpenAIService::class);
-    $this->mock(SemanticSearchService::class)->shouldReceive('searchWithMeta')->times(12)
+    $ai->shouldNotReceive('detectConversationLanguage');
+    $this->mock(SemanticSearchService::class)->shouldReceive('searchWithMeta')->times(5)
         ->andReturn(new SearchResult(collect(), confident: false));
 
     foreach ([
-        ['Guten Tag, können Sie mir helfen?', null, 'de', 'de'],
-        ['OK', 'de', null, 'de'],
-        ['Istanbul', 'de', null, 'de'],
-        ['تهران', 'de', null, 'de'],
-        ['yes', 'de', null, 'de'],
-        ['merci', 'de', null, 'de'],
-        ['Translate this into English: Guten Tag', 'de', null, 'de'],
-        ['Could you explain how I can change my account details?', 'de', 'en', 'en'],
-        ['Berlin', 'en', null, 'en'],
-        ['Please reply in Japanese from now on.', 'en', 'ja', 'ja'],
-        ['Thanks', 'ja', null, 'ja'],
-        ['Tokyo', 'ja', null, 'ja'],
-    ] as [$message, $current, $detected, $expected]) {
-        $ai->shouldReceive('detectConversationLanguage')->once()
-            ->withArgs(fn ($tenant, $text, $language) => $text === $message && $language === $current)
-            ->andReturn($detected);
+        ['Guten Tag, können Sie mir helfen?', 'de', 'de'],
+        ['Could you explain how I can change my account details?', 'keep', 'de'],
+        ['Translate this into English: Guten Tag', 'keep', 'de'],
+        ['Please reply in Japanese from now on.', 'ja', 'ja'],
+        ['Thanks', 'keep', 'ja'],
+    ] as [$message, $marker, $expected]) {
+        $raw = "[language:{$marker}]\nReply";
         $completion = $ai->shouldReceive($streaming ? 'streamChatCompletion' : 'createChatCompletion')->once()
-            ->withArgs(function ($tenant, array $messages) use ($expected): bool {
-                expect($messages[0]['content'])->toContain("({$expected}). Respond in this language", 'Use the conversation language selected above for this turn');
+            ->withArgs(function ($tenant, array $messages, array $options): bool {
+                expect($messages[0]['content'])->toContain('unless the visitor explicitly asks', 'Merely writing in another language', '[language:CODE]')
+                    ->and($options['purpose'])->toBe('chat_answer');
 
                 return true;
             });
         if ($streaming) {
-            $completion->andReturn(new StreamableAgentResponse('test', function () {
-                yield new TextDelta('1', '1', 'Reply', time());
+            $completion->andReturn(new StreamableAgentResponse('test', function () use ($raw) {
+                foreach (str_split($raw, 2) as $index => $delta) {
+                    yield new TextDelta((string) $index, '1', $delta, time());
+                }
             }, new Meta('openai', 'test')));
+            $events = implode('', iterator_to_array(app(ChatAnswerService::class)->stream($this->bot, $this->conversation->fresh(), $message)));
+            expect($events)->not->toContain('language:');
         } else {
-            $completion->andReturn(['choices' => [['message' => ['content' => 'Reply']]]]);
-        }
-
-        $response = $this->postJson('/api/public/chat/message'.($streaming ? '/stream' : ''), [
-            'bot_public_key' => $this->bot->public_key,
-            'conversation_id' => $this->conversation->id,
-            'conversation_token' => $this->token,
-            'locale' => 'en',
-            'message' => $message,
-        ]);
-        $response->assertSuccessful();
-        if ($streaming) {
-            $response->streamedContent();
+            $completion->andReturn(['choices' => [['message' => ['content' => $raw]]]]);
+            $response = app(ChatAnswerService::class)->answer($this->bot, $this->conversation->fresh(), $message);
+            expect($response['message'])->toBe('Reply');
         }
         expect($this->conversation->fresh()->language)->toBe($expected)
-            ->and($this->conversation->fresh()->language_detected)->toBeTrue();
+            ->and($this->conversation->fresh()->language_detected)->toBeTrue()
+            ->and($this->conversation->messages()->latest('id')->first()->content)->toBe('Reply');
     }
 })->with([false, true]);
 
-it('retries ambiguous initial detection and localizes fallback responses after detection', function () {
+it('preserves provisional language for ambiguous messages and saved language on retrieval failure', function () {
     $ai = $this->mock(OpenAIService::class);
-    $ai->shouldReceive('detectConversationLanguage')->once()->withArgs(fn ($tenant, $text, $language) => $text === '123' && $language === null)->andReturnNull();
-    $ai->shouldReceive('detectConversationLanguage')->once()->withArgs(fn ($tenant, $text, $language) => $language === null)->andReturn('fa');
+    $ai->shouldNotReceive('detectConversationLanguage');
+    $ai->shouldReceive('createChatCompletion')->once()->andReturn(['choices' => [['message' => ['content' => "[language:keep]\nReply"]]]]);
     $search = $this->mock(SemanticSearchService::class);
     $search->shouldReceive('searchWithMeta')->once()->andReturn(new SearchResult(collect(), confident: false));
-    $search->shouldReceive('searchWithMeta')->once()->andThrow(new RuntimeException('Unavailable'));
-    $ai->shouldReceive('createChatCompletion')->once()->andReturn(['choices' => [['message' => ['content' => 'Reply']]]]);
-
     app(ChatAnswerService::class)->answer($this->bot, $this->conversation, '123');
     expect($this->conversation->fresh()->language_detected)->toBeFalse();
-    $response = app(ChatAnswerService::class)->answer($this->bot, $this->conversation->fresh(), 'سلام، کمک می‌خواهم');
-    expect($this->conversation->fresh()->language)->toBe('fa')
-        ->and($response['message'])->toBe(app(Localization::class)->widgetConfig($this->bot, 'fa')['fallback_message']);
+
+    $this->conversation->update(['language' => 'fa', 'language_detected' => true]);
+    $search->shouldReceive('searchWithMeta')->once()->andThrow(new RuntimeException('Unavailable'));
+    $response = app(ChatAnswerService::class)->answer($this->bot, $this->conversation, 'Hello');
+    expect($response['message'])->toBe(app(Localization::class)->widgetConfig($this->bot, 'fa')['fallback_message'])
+        ->and($this->conversation->fresh()->language)->toBe('fa');
 });
 
-it('preserves language when detection fails or returns a malformed language tag', function (bool $fails) {
+it('handles missing malformed and incomplete language metadata safely', function (string $raw, string $answer, string $expected) {
     $this->conversation->update(['language' => 'fa', 'language_detected' => true]);
-    $detection = $this->mock(OpenAIService::class)->shouldReceive('detectConversationLanguage')->once();
-    if ($fails) {
-        $detection->andThrow(new RuntimeException('Unavailable'));
-    } else {
-        $detection->andReturn('../invalid');
-    }
-    $this->mock(SemanticSearchService::class)->shouldReceive('searchWithMeta')->once()->andThrow(new RuntimeException('Unavailable'));
-    app(ChatAnswerService::class)->answer($this->bot, $this->conversation, 'Hello');
-    expect($this->conversation->fresh()->language)->toBe('fa')
-        ->and($this->conversation->fresh()->language_detected)->toBeTrue();
-})->with([false, true]);
+    $result = app(ConversationLanguageResolver::class)->consume($this->conversation, $raw);
+    expect($result)->toBe($answer)->and($this->conversation->fresh()->language)->toBe($expected);
+})->with([
+    'missing' => ['Reply', 'Reply', 'fa'],
+    'invalid' => ["[language:../invalid]\nReply", 'Reply', 'fa'],
+    'incomplete' => ['[language:de', '', 'fa'],
+    'keep' => ["[language:keep]\nReply", 'Reply', 'fa'],
+    'variant' => ["[language:zh-hant]\nReply", 'Reply', 'zh-hant'],
+]);
 
 it('keeps conversation language independent of widget UI locale selections', function (string $locale, bool $explicit, string $expected) {
     ApplicationSetting::factory()->create(['enabled_locales' => ['en', 'fa'], 'default_locale' => 'en']);
@@ -127,24 +109,6 @@ it('keeps conversation language independent of widget UI locale selections', fun
     'disabled selector' => ['tr', true, 'fa'],
 ]);
 
-it('validates classifier outputs and sends explicit language persistence instructions', function (string $output, ?string $expected) {
-    TenantChatAgent::fake([$output])->preventStrayPrompts();
-    $tenant = Tenant::factory()->create();
-    $tenant->aiSetting()->create([
-        'provider' => 'openai', 'api_key_encrypted' => Crypt::encryptString('sk-test'), 'base_url' => 'https://api.openai.com/v1',
-        'chat_model' => 'gpt-4o-mini', 'embedding_model' => 'text-embedding-3-small', 'is_active' => true,
-    ]);
-    expect(app(OpenAIService::class)->detectConversationLanguage($tenant, 'Please speak Turkish', 'fa'))->toBe($expected);
-    TenantChatAgent::assertPrompted(function ($prompt): bool {
-        expect($prompt->agent->instructions())->toContain('established conversation language is fa', 'writes a clear, substantive message of their own in another language', 'city or place name', 'Short acknowledgements', 'Explicit language requests take priority even when short', 'After switching, preserve the new language', 'translation tasks', 'negated requests');
-
-        return $prompt->prompt === 'Please speak Turkish';
-    });
-})->with([
-    'valid code' => [' tr ', 'tr'], 'no change' => ['keep', null], 'outside UI catalogs' => ['de', 'de'], 'script variant' => ['zh-hant', 'zh-hant'], 'malformed tag' => ['../../en', null],
-    'malformed output' => ['The language is Turkish', null],
-]);
-
 it('keeps the UI locale provisional regardless of widget selection at conversation start', function (bool $explicit, string $locale, bool $locked) {
     $response = $this->postJson('/api/public/chat/start', [
         'bot_public_key' => $this->bot->public_key, 'locale' => $locale, 'language_changed' => $explicit,
@@ -160,7 +124,7 @@ it('keeps the UI locale provisional regardless of widget selection at conversati
 it('translates and caches fallbacks for conversation languages without UI catalogs', function (bool $streaming) {
     ApplicationSetting::factory()->create(['enabled_locales' => ['en'], 'default_locale' => 'en']);
     $ai = $this->mock(OpenAIService::class);
-    $ai->shouldReceive('detectConversationLanguage')->twice()->andReturn('ja');
+    $ai->shouldNotReceive('detectConversationLanguage');
     $ai->shouldReceive('createChatCompletion')->once()->withArgs(function ($tenant, array $messages): bool {
         expect($messages[0]['content'])->toContain('Translate the supplied support message into language ja');
 
@@ -169,7 +133,7 @@ it('translates and caches fallbacks for conversation languages without UI catalo
     $this->mock(SemanticSearchService::class)->shouldReceive('searchWithMeta')->twice()->andThrow(new RuntimeException('Retrieval unavailable'));
 
     foreach (range(1, 2) as $attempt) {
-        $conversation = ChatConversation::factory()->create(['bot_id' => $this->bot->id, 'language' => 'en']);
+        $conversation = ChatConversation::factory()->create(['bot_id' => $this->bot->id, 'language' => 'ja', 'language_detected' => true]);
         if ($streaming) {
             $events = implode('', iterator_to_array(app(ChatAnswerService::class)->stream($this->bot, $conversation, 'こんにちは')));
             expect($events)->toContain(json_encode('申し訳ありませんが、サポートにお問い合わせください。'));
@@ -183,7 +147,8 @@ it('translates and caches fallbacks for conversation languages without UI catalo
 
 it('retains the conversation preference when fallback translation is unavailable', function () {
     $ai = $this->mock(OpenAIService::class);
-    $ai->shouldReceive('detectConversationLanguage')->once()->andReturn('de');
+    $this->conversation->update(['language' => 'de', 'language_detected' => true]);
+    $ai->shouldNotReceive('detectConversationLanguage');
     $ai->shouldReceive('createChatCompletion')->once()->andThrow(new RuntimeException('Provider unavailable'));
     $this->mock(SemanticSearchService::class)->shouldReceive('searchWithMeta')->once()->andThrow(new RuntimeException('Unavailable'));
 

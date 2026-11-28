@@ -158,7 +158,7 @@ it('instructs the model to answer in the selected language and uses localized fa
     $this->bot->update(['widget_config' => ['localized_content' => ['fa' => ['fallback_message' => 'پاسخی ندارم']]]]);
     $this->mock(SemanticSearchService::class)->shouldReceive('searchWithMeta')->once()->andReturn(new SearchResult(collect(), confident: false));
     $this->mock(OpenAIService::class)->shouldReceive('createChatCompletion')->once()
-        ->withArgs(fn ($tenant, $messages) => str_contains($messages[0]['content'], 'Visitor language: Persian (fa). Respond in this language'))
+        ->withArgs(fn ($tenant, $messages) => str_contains($messages[0]['content'], 'provisional fallback: fa'))
         ->andReturn(['choices' => [['message' => ['content' => '']]]]);
     expect(app(ChatAnswerService::class)->answer($this->bot->load('tenant'), $conversation, 'Hello')['message'])->toBe('پاسخی ندارم');
 });

@@ -35,7 +35,7 @@ class SemanticSearchService
                 ->get()
                 ->values();
 
-            return $this->withinThresholdOrNearest($candidates, $bot);
+            return $this->selectContext($candidates, $bot);
         }
 
         $candidates = KnowledgeChunk::query()
@@ -51,7 +51,7 @@ class SemanticSearchService
             ->take($bot->max_context_chunks)
             ->values();
 
-        return $this->withinThresholdOrNearest($candidates, $bot);
+        return $this->selectContext($candidates, $bot);
     }
 
     private function queryEmbedding(Bot $bot, string $query): array
@@ -86,16 +86,33 @@ class SemanticSearchService
         ]);
     }
 
-    private function withinThresholdOrNearest(Collection $candidates, Bot $bot): SearchResult
+    private function selectContext(Collection $candidates, Bot $bot): SearchResult
     {
         $matches = $candidates
             ->filter(fn ($chunk) => (float) $chunk->distance <= (float) $bot->similarity_threshold)
             ->values();
 
-        $confident = $matches->isNotEmpty();
-        $chunks = $confident ? $matches : $candidates;
+        $remaining = max(0, (int) config('rag.context_max_bytes'));
+        $selected = collect();
+        $seen = [];
 
-        return new SearchResult($chunks, $confident);
+        foreach ($matches as $chunk) {
+            $content = trim($chunk->content);
+            $hash = hash('sha256', preg_replace('/\s+/u', ' ', $content));
+            if ($content === '' || isset($seen[$hash]) || $remaining === 0) {
+                continue;
+            }
+            $seen[$hash] = true;
+            $excerpt = clone $chunk;
+            $excerpt->content = mb_strcut($content, 0, min($remaining, max(0, (int) config('rag.chunk_max_bytes'))), 'UTF-8');
+            if ($excerpt->content === '') {
+                continue;
+            }
+            $remaining -= strlen($excerpt->content);
+            $selected->push($excerpt);
+        }
+
+        return new SearchResult($selected, $selected->isNotEmpty());
     }
 
     private function embeddingArray(mixed $embedding): array

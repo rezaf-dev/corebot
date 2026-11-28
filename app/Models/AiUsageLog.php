@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'conversation_id',
     'knowledge_source_id',
     'type',
+    'purpose',
     'provider',
     'model',
     'input_tokens',

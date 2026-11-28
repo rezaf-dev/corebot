@@ -47,7 +47,7 @@ class DashboardController extends Controller
                     ->with('bot:id,name')
                     ->latest()
                     ->limit(10)
-                    ->get(['id', 'bot_id', 'type', 'model', 'input_tokens', 'output_tokens', 'total_tokens', 'error_message', 'created_at']),
+                    ->get(['id', 'bot_id', 'type', 'purpose', 'model', 'input_tokens', 'output_tokens', 'total_tokens', 'error_message', 'created_at']),
             ],
         ]);
     }

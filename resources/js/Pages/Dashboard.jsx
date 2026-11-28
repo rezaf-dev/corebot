@@ -73,8 +73,11 @@ export default function Dashboard({ stats }) {
                                 <tr>
                                     <th>{t("Bot")}</th>
                                     <th>{t("Type")}</th>
+                                    <th>{t("Purpose")}</th>
                                     <th>{t("Model")}</th>
-                                    <th>{t("Tokens")}</th>
+                                    <th>{t("Input")}</th>
+                                    <th>{t("Output")}</th>
+                                    <th>{t("Total")}</th>
                                     <th>{t("Error")}</th>
                                 </tr>
                             </thead>
@@ -84,14 +87,17 @@ export default function Dashboard({ stats }) {
                                         <tr key={log.id}>
                                             <td className="py-2">{log.bot?.name ?? '-'}</td>
                                             <td className="py-2">{log.type}</td>
+                                            <td>{t(({ chat_answer: 'Chat answer', knowledge_search: 'Knowledge search', knowledge_indexing: 'Knowledge indexing', fallback_translation: 'Fallback translation' })[log.purpose] ?? 'Unknown')}</td>
                                             <td>{log.model}</td>
+                                            <td>{formatTokens(log.input_tokens)}</td>
+                                            <td>{formatTokens(log.output_tokens)}</td>
                                             <td>{formatTokens(log.total_tokens)}</td>
                                             <td>{log.error_message || '-'}</td>
                                         </tr>
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan={5} className="py-4 text-gray-500 dark:text-gray-400">{t("No AI usage recorded yet.")}</td>
+                                        <td colSpan={8} className="py-4 text-gray-500 dark:text-gray-400">{t("No AI usage recorded yet.")}</td>
                                     </tr>
                                 )}
                             </tbody>

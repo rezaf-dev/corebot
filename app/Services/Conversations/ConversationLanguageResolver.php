@@ -2,41 +2,32 @@
 
 namespace App\Services\Conversations;
 
-use App\Models\Bot;
 use App\Models\ChatConversation;
-use App\Services\AI\OpenAIService;
-use Throwable;
 
 class ConversationLanguageResolver
 {
-    public function __construct(
-        private readonly OpenAIService $openAI,
-    ) {}
-
-    public function resolve(Bot $bot, ChatConversation $conversation, string $message): void
+    public function consume(ChatConversation $conversation, string $text, bool $complete = true): ?string
     {
-        $language = $conversation->language;
-        $detected = $conversation->language_detected;
+        $text = ltrim($text);
+        $prefix = '[language:';
 
-        try {
-            $resolved = $this->openAI->detectConversationLanguage(
-                $bot->tenant,
-                $message,
-                $detected ? $language : null,
-                ['bot_id' => $bot->id, 'conversation_id' => $conversation->id],
-            );
-        } catch (Throwable) {
-            return;
+        if (! $complete && (str_starts_with($prefix, $text) || (str_starts_with($text, $prefix) && ! str_contains($text, "\n") && strlen($text) < 80))) {
+            return null;
         }
 
-        if ($resolved === null || ! preg_match('/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i', $resolved) || strlen($resolved) > 32) {
-            return;
+        if (! preg_match('/^\[language:([^\]\r\n]*)\](?:\r?\n|$)/', $text, $matches)) {
+            return str_starts_with($text, $prefix) ? (str_contains($text, "\n") ? substr($text, strpos($text, "\n") + 1) : '') : $text;
         }
 
-        ChatConversation::query()->whereKey($conversation->id)
-            ->where('language', $language)
-            ->where('language_detected', $detected)
-            ->update(['language' => $resolved, 'language_detected' => true]);
-        $conversation->refresh();
+        $language = strtolower(trim($matches[1]));
+        if ($language !== 'keep' && strlen($language) <= 32 && preg_match('/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/', $language)) {
+            ChatConversation::query()->whereKey($conversation->id)
+                ->where('language', $conversation->language)
+                ->where('language_detected', $conversation->language_detected)
+                ->update(['language' => $language, 'language_detected' => true]);
+            $conversation->refresh();
+        }
+
+        return substr($text, strlen($matches[0]));
     }
 }

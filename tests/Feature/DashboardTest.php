@@ -1,5 +1,6 @@
 <?php
 
+use App\Ai\Agents\TenantChatAgent;
 use App\Models\AiUsageLog;
 use App\Models\Bot;
 use App\Models\Tenant;
@@ -20,6 +21,7 @@ it('shows token usage per bot for tenant admins', function () {
         'tenant_id' => $tenant->id,
         'bot_id' => $supportBot->id,
         'type' => 'chat',
+        'purpose' => 'chat_answer',
         'provider' => 'openai',
         'model' => 'gpt-4o-mini',
         'input_tokens' => 100,
@@ -64,6 +66,7 @@ it('shows token usage per bot for tenant admins', function () {
             ->where('stats.bot_token_usage.1.name', 'Sales Bot')
             ->where('stats.bot_token_usage.1.total_tokens', 25)
             ->has('stats.usage_logs', 2)
+            ->where('stats.usage_logs', fn ($logs) => collect($logs->toArray())->firstWhere('type', 'chat')['purpose'] === 'chat_answer')
             ->where('stats.usage_logs', fn ($logs) => collect($logs->toArray())
                 ->pluck('bot.name')
                 ->sort()
@@ -88,7 +91,8 @@ it('logs token usage with bot id when generating embeddings', function () {
 
     expect($log)->not->toBeNull()
         ->and($log->type)->toBe('embedding')
-        ->and($log->tenant_id)->toBe($tenant->id);
+        ->and($log->tenant_id)->toBe($tenant->id)
+        ->and($log->purpose)->toBe('knowledge_search');
 });
 
 function tenantWithAiSettingsFor(Tenant $tenant): void
@@ -102,3 +106,15 @@ function tenantWithAiSettingsFor(Tenant $tenant): void
         'is_active' => true,
     ]);
 }
+
+it('records answer and fallback purposes with input and output token counts', function (string $purpose) {
+    $tenant = Tenant::factory()->create();
+    tenantWithAiSettingsFor($tenant);
+    TenantChatAgent::fake(['Reply'])->preventStrayPrompts();
+    app(OpenAIService::class)->createChatCompletion($tenant, [['role' => 'user', 'content' => 'Hello']], ['purpose' => $purpose]);
+    $log = AiUsageLog::where('tenant_id', $tenant->id)->sole();
+    expect($log->purpose)->toBe($purpose)
+        ->and($log->input_tokens)->not->toBeNull()
+        ->and($log->output_tokens)->not->toBeNull()
+        ->and($log->total_tokens)->toBe($log->input_tokens + $log->output_tokens);
+})->with(['chat_answer', 'fallback_translation']);

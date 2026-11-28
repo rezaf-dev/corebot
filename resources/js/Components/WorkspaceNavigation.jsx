@@ -12,6 +12,7 @@ export default function WorkspaceNavigation({ capabilities = {}, onNavigate }) {
             ['knowledge-sources.index', 'Knowledge', '▤', 'knowledge-sources.*'],
             ['widget.install', 'Widget', '▣', 'widget.*'],
             ...(!capabilities.platform ? [['ai-settings.edit', 'AI Settings', '✦', 'ai-settings.*']] : []),
+            ['logs.index', 'Logs', '≡', 'logs.*'],
             ['dashboard', 'Analytics', '▥', 'dashboard'],
             ...(!capabilities.platform ? [['staff.index', 'Team', '♙', 'staff.*']] : []),
         ] });

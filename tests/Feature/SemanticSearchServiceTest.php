@@ -8,7 +8,7 @@ use App\Services\AI\OpenAIService;
 use App\Services\Rag\SemanticSearchService;
 use Illuminate\Support\Facades\Cache;
 
-it('returns the nearest chunks when the similarity threshold is too strict', function () {
+it('excludes chunks outside the similarity threshold', function () {
     $tenant = Tenant::query()->create([
         'name' => 'OMC',
         'slug' => 'omc',
@@ -57,8 +57,7 @@ it('returns the nearest chunks when the similarity threshold is too strict', fun
 
     $chunks = app(SemanticSearchService::class)->search($bot, 'How are duplicate patients handled?');
 
-    expect($chunks)->toHaveCount(1)
-        ->and($chunks->first()->content)->toContain('Duplicate patients');
+    expect($chunks)->toBeEmpty();
 });
 
 it('reuses cached query embeddings', function () {
@@ -85,4 +84,27 @@ it('reuses cached query embeddings', function () {
     $search = app(SemanticSearchService::class);
     $search->search($bot, 'How do I reset my password?');
     $search->search($bot, '  HOW DO I RESET MY PASSWORD? ');
+});
+
+it('deduplicates relevant excerpts and bounds their UTF-8 content', function () {
+    config(['rag.context_max_bytes' => 90, 'rag.chunk_max_bytes' => 60]);
+    $bot = Bot::factory()->create(['max_context_chunks' => 6]);
+    $source = KnowledgeSource::create(['bot_id' => $bot->id, 'tenant_id' => $bot->tenant_id, 'type' => 'text', 'title' => 'Guide', 'status' => 'ready']);
+    foreach ([str_repeat('سلام', 30), str_repeat('سلام', 30), str_repeat('Useful content ', 20)] as $index => $content) {
+        KnowledgeChunk::create([
+            'tenant_id' => $bot->tenant_id, 'bot_id' => $bot->id, 'knowledge_source_id' => $source->id,
+            'content' => $content, 'embedding_json' => [1, 0], 'token_count' => 100, 'chunk_index' => $index,
+            'metadata' => ['source_title' => 'Guide', 'source_url' => 'https://example.com/guide'],
+        ]);
+    }
+    $this->mock(OpenAIService::class)->shouldReceive('createEmbedding')->once()->andReturn([1, 0]);
+    $result = app(SemanticSearchService::class)->searchWithMeta($bot, 'Unique query for bounded context');
+    expect($result->confident)->toBeTrue()->and($result->chunks)->toHaveCount(2)
+        ->and($result->chunks->sum(fn ($chunk) => strlen($chunk->content)))->toBeLessThanOrEqual(90);
+    foreach ($result->chunks as $chunk) {
+        expect(strlen($chunk->content))->toBeLessThanOrEqual(60)
+            ->and(mb_check_encoding($chunk->content, 'UTF-8'))->toBeTrue()
+            ->and($chunk->metadata['source_url'])->toBe('https://example.com/guide');
+    }
+    expect(KnowledgeChunk::where('knowledge_source_id', $source->id)->first()->content)->toBe(str_repeat('سلام', 30));
 });

@@ -635,6 +635,7 @@ export default function Inbox({
                                     <summary className="cursor-pointer text-sm font-medium">
                                         {t('Diagnostics')}
                                     </summary>
+                                    <Link className="mt-3 inline-block text-sm text-indigo-600 dark:text-indigo-400" href={route('logs.index', { conversation_id: conversation.id })}>{t('View all logs')}</Link>
                                     <div className="mt-3 flex flex-col gap-3 text-xs">
                                         {[
                                             ...(

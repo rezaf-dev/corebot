@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AiSettingsController;
 use App\Http\Controllers\Admin\BotController;
 use App\Http\Controllers\Admin\BotIntegrationController;
+use App\Http\Controllers\Admin\ChatLogController;
 use App\Http\Controllers\Admin\ConversationController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\KnowledgeResearchController;
@@ -36,6 +37,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/staff', [StaffController::class, 'store'])->name('staff.store');
     Route::put('/staff/{staff}', [StaffController::class, 'update'])->name('staff.update');
     Route::post('/staff/{staff}/setup', [StaffController::class, 'setup'])->name('staff.setup');
+
+    Route::get('/logs', ChatLogController::class)->name('logs.index');
 
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::get('/language-settings', [LanguageSettingsController::class, 'edit'])->name('language-settings.edit');
