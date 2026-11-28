@@ -17,19 +17,27 @@ assert.ok(html.includes('&lt;b&gt;bad&lt;/b&gt;'));
 assert.ok(html.includes('rel="noopener noreferrer"'));
 assert.ok(html.includes('referrerpolicy="no-referrer"'));
 assert.ok(html.includes('crm-ai-catalog-grid'));
-assert.ok(html.includes('<details class="crm-ai-catalog-more"><summary>Details</summary>'));
-assert.ok(html.includes('</details><div class="crm-ai-catalog-actions">'));
+assert.ok(!html.includes('<details'));
+assert.ok(html.includes('<div class="crm-ai-catalog-expanded">'));
+assert.ok(html.includes('</div><div class="crm-ai-catalog-actions">'));
 const minimal = context.catalogMarkup([{ type: 'catalog', items: [{ title: 'Title only' }] }]);
 assert.ok(!minimal.includes('<details'));
 assert.ok(!minimal.includes('crm-ai-catalog-actions'));
 const localized = context.catalogMarkup([{ type: 'catalog', items: [{ title: 'Book', description: 'Description', url: 'https://example.com' }] }], { details: 'Item details', view: 'Open item' });
-assert.ok(localized.includes('<summary>Item details</summary>'));
+assert.ok(localized.includes('>Description</p>'));
+assert.ok(!localized.includes('<summary'));
 assert.ok(localized.includes('>Open item</a>'));
 assert.ok(html.includes('&lt;b&gt;Hardback&lt;/b&gt;'));
 assert.ok(html.includes('&lt;Request&gt;'));
 assert.ok(html.includes('data-reply="Request%20book%20%5Bcatalog%20item%20ID%3A%2065%5D"'));
 assert.ok(!html.includes('>BAD<'));
 assert.equal(context.catalogWebUrl('https://user:password@example.com'), null);
+
+const noticeCatalog = { type: 'catalog', notice: 'Results do not confirm rights availability.', items: [{ title: 'Book' }] };
+const notices = context.catalogMarkup([noticeCatalog, noticeCatalog]);
+assert.equal(notices.split('Results do not confirm rights availability.').length - 1, 1, 'repeated catalogs share one notice');
+assert.ok(!context.catalogMarkup([noticeCatalog], {}, 'Results do not confirm rights\n availability.').includes('crm-ai-catalog-notice'), 'a notice already in the answer is not repeated');
+assert.ok(context.catalogMarkup([noticeCatalog], {}, 'Here are your books.').includes('crm-ai-catalog-notice'), 'unique notices remain visible');
 
 (async () => {
     let resets = 0;

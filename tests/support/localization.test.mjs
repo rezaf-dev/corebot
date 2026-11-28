@@ -82,13 +82,14 @@ const controls = {
     storageKey: 'test',
     isOpen: false,
     widgetLocalization: context.createWidgetLocalization(),
-    languageSelect: { children: [], replaceChildren() { this.children = []; }, appendChild(option) { this.children.push(option); } },
+    languageSelect: { parentElement: { dataset: {} }, children: [], replaceChildren() { this.children = []; }, appendChild(option) { this.children.push(option); } },
     crmRoot: { querySelectorAll() { return []; } },
     document: { createElement() { return {}; } },
     button: { setAttribute(name, value) { this[name] = value; } },
 };
 controls.t = (key) => controls.widgetLocalization.translate(key);
 const widgetContext = vm.createContext(controls);
+vm.runInContext(helpers, widgetContext);
 vm.runInContext(widgetFunction('applyLocalization'), widgetContext);
 const languageOptions = [{ code: 'en', native_name: 'English' }, { code: 'fa', native_name: 'فارسی' }, { code: 'ar', native_name: 'العربية' }];
 widgetContext.applyLocalization({ locale: 'fa', direction: 'rtl', enabled_locales: ['en', 'fa'], available_languages: languageOptions, translations: { 'Open support chat': 'باز کردن گفتگو' } });
@@ -98,7 +99,7 @@ assert.equal(storedState.locale, 'fa');
 assert.equal(controls.languageSelect.value, 'fa');
 assert.equal(controls.languageSelect.hidden, false);
 assert.deepEqual(controls.languageSelect.children.map((option) => option.value), ['en', 'fa']);
-assert.equal(controls.languageSelect.children[1].textContent, 'فارسی');
+assert.equal(controls.languageSelect.children[1].textContent, '🇮🇷 فارسی');
 assert.equal(controls.button['aria-label'], 'باز کردن گفتگو');
 widgetContext.applyLocalization({ locale: 'en', direction: 'ltr', enabled_locales: ['en'], available_languages: languageOptions, translations: {} });
 assert.equal(controls.crmRoot.dir, 'ltr');
@@ -125,3 +126,14 @@ controls.state = {};
 widgetContext.state = controls.state;
 widgetContext.applyLocalization({ locale: 'fa', direction: 'rtl', available_languages: languageOptions, translations: {} });
 assert.equal(storedState.locale, undefined, 'automatic defaults are not saved as explicit visitor choices');
+
+assert.equal(controls.languageSelect.parentElement.dataset.flag, '🇮🇷');
+assert.equal(controls.languageSelect.title, 'فارسی');
+assert.equal(controls.languageSelect.parentElement.hidden, false);
+for (const [locale, flag] of Object.entries({ en: '🇬🇧', fa: '🇮🇷', ar: '🇸🇦', it: '🇮🇹', es: '🇪🇸', tr: '🇹🇷' })) {
+    assert.equal(widgetContext.widgetLanguageFlag(locale), flag);
+}
+assert.equal(widgetContext.widgetLanguageFlag('en-US'), '🇬🇧');
+assert.equal(widgetContext.widgetLanguageFlag('unknown'), '🌐');
+widgetContext.applyLocalization({ locale: 'en', enabled_locales: ['en'], available_languages: languageOptions });
+assert.equal(controls.languageSelect.parentElement.hidden, true);

@@ -447,7 +447,9 @@ function catalogWebUrl(value) {
     } catch { return null; }
 }
 
-function catalogMarkup(catalogs, labels = {}) {
+function catalogMarkup(catalogs, labels = {}, message = '') {
+    const normalizeNotice = (value) => String(value).replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+    const shownNotices = new Set();
     return catalogs.slice(0, 3).filter((catalog) => catalog?.type === 'catalog' && Array.isArray(catalog.items)).map((catalog) => {
         const title = typeof catalog.title === 'string' ? '<p class="crm-ai-catalog-title">' + escapeHtml(catalog.title) + '</p>' : '';
         const items = catalog.items.slice(0, 12).filter((item) => typeof item?.title === 'string').map((item) => {
@@ -463,15 +465,23 @@ function catalogMarkup(catalogs, labels = {}) {
                 + (image ? '<img class="crm-ai-catalog-image" src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '')
                 + '<div class="crm-ai-catalog-details">' + text('title', 'h4', 'crm-ai-catalog-item-title')
                 + text('subtitle', 'p', 'crm-ai-catalog-subtitle') + text('price', 'p', 'crm-ai-catalog-price') + '</div></div>'
-                + (details ? '<details class="crm-ai-catalog-more"><summary>' + escapeHtml(labels.details || 'Details') + '</summary><div class="crm-ai-catalog-expanded">' + details + '</div></details>' : '')
+                + (details ? '<div class="crm-ai-catalog-expanded">' + details + '</div>' : '')
                 + (actions || link ? '<div class="crm-ai-catalog-actions">' + actions + link + '</div>' : '') + '</article>';
         }).join('');
-        return '<section class="crm-ai-catalog">' + title + '<div class="crm-ai-catalog-grid">' + items + '</div>' + (typeof catalog.notice === 'string' ? '<p class="crm-ai-catalog-subtitle">' + escapeHtml(catalog.notice) + '</p>' : '') + '</section>';
+        const notice = typeof catalog.notice === 'string' ? catalog.notice.trim() : '';
+        const normalizedNotice = normalizeNotice(notice);
+        const showNotice = notice && !normalizeNotice(message).includes(normalizedNotice) && !shownNotices.has(normalizedNotice);
+        shownNotices.add(normalizedNotice);
+        return '<section class="crm-ai-catalog">' + title + '<div class="crm-ai-catalog-grid">' + items + '</div>' + (showNotice ? '<p class="crm-ai-catalog-notice">' + escapeHtml(notice) + '</p>' : '') + '</section>';
     }).join('');
 }
 /* CATALOG_HELPERS_END */
 
 /* LOCALIZATION_HELPERS_START */
+function widgetLanguageFlag(locale) {
+    return { en: '🇬🇧', fa: '🇮🇷', ar: '🇸🇦', it: '🇮🇹', es: '🇪🇸', tr: '🇹🇷' }[String(locale).split('-')[0]] || '🌐';
+}
+
 function createWidgetLocalization(initial) {
     let settings = initial || { locale: 'en', direction: 'ltr', translations: {} };
 
@@ -921,11 +931,14 @@ function preferredWidgetLocale(script, state, localization) {
             const option = document.createElement('option');
             option.value = language.code;
             option.lang = language.code;
-            option.textContent = language.native_name;
+            option.textContent = widgetLanguageFlag(language.code) + ' ' + language.native_name;
             languageSelect.appendChild(option);
         });
         languageSelect.value = widgetLocalization.locale();
         languageSelect.hidden = languages.length < 2;
+        languageSelect.parentElement.hidden = languages.length < 2;
+        languageSelect.parentElement.dataset.flag = widgetLanguageFlag(widgetLocalization.locale());
+        languageSelect.title = languages.find((language) => language.code === widgetLocalization.locale())?.native_name || widgetLocalization.locale();
         button.setAttribute('aria-label', t(isOpen ? 'Close chat' : 'Open support chat'));
         crmRoot.querySelectorAll('[data-i18n]').forEach((element) => {
             element.textContent = t(element.dataset.i18n);
@@ -1759,7 +1772,7 @@ function preferredWidgetLocale(script, state, localization) {
         content.querySelector('.crm-ai-catalogs')?.remove();
         const container = document.createElement('div');
         container.className = 'crm-ai-catalogs';
-        container.innerHTML = catalogMarkup(catalogs, { details: t('Details'), view: t('View item') });
+        container.innerHTML = catalogMarkup(catalogs, { view: t('View item') }, getBubble(node)?.textContent || '');
         content.appendChild(container);
         scrollToBottom();
     }
@@ -2083,22 +2096,38 @@ function preferredWidgetLocale(script, state, localization) {
                 flex-shrink: 0;
             }
             .crm-ai-head-sub { font-size: 12px; color: var(--crm-muted); line-height: 1.3; }
-            .crm-ai-language {
+            .crm-ai-language-control {
+                position: relative;
                 flex-shrink: 0;
-                max-width: 105px;
+                width: 36px;
+                height: 36px;
                 margin-inline-start: auto;
-                padding: 5px 6px;
-                border: 1px solid var(--crm-border);
-                border-radius: 6px;
-                background: var(--crm-surface);
-                color: var(--crm-text);
-                font: inherit;
-                font-size: 12px;
-                cursor: pointer;
+                border-radius: 10px;
             }
-            .crm-ai-language[hidden] { display: none; }
-            .crm-ai-language:focus-visible { outline: 2px solid var(--crm-accent); }
-            .crm-ai-language:disabled { opacity: 0.6; cursor: wait; }
+            .crm-ai-language-control[hidden] { display: none; }
+            .crm-ai-language-control::before {
+                content: attr(data-flag);
+                display: grid;
+                place-items: center;
+                height: 100%;
+                font-size: 22px;
+                line-height: 1;
+                pointer-events: none;
+            }
+            .crm-ai-language-control:hover { background: color-mix(in srgb, var(--crm-text) 6%, transparent); }
+            .crm-ai-language-control:focus-within { outline: 2px solid var(--crm-accent); outline-offset: 2px; }
+            .crm-ai-language {
+                position: absolute;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                opacity: 0;
+                cursor: pointer;
+                font: inherit;
+                font-size: 14px;
+            }
+            .crm-ai-language-control:has(select:disabled) { opacity: 0.6; }
+            .crm-ai-language:disabled { cursor: wait; }
             .crm-ai-root[dir="rtl"] .crm-ai-send svg { transform: scaleX(-1); }
             .crm-ai-close {
                 flex-shrink: 0;
@@ -2404,23 +2433,25 @@ function preferredWidgetLocale(script, state, localization) {
             .crm-ai-catalogs { display: grid; gap: 10px; margin-top: 10px; min-width: 0; }
             .crm-ai-catalog { display: grid; gap: 8px; }
             .crm-ai-catalog-title, .crm-ai-catalog-item-title, .crm-ai-catalog-price { font-weight: 600; margin: 0; }
-            .crm-ai-catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; align-items: start; }
-            .crm-ai-catalog-card { display: grid; gap: 8px; padding: 10px; background: var(--crm-surface); border: 1px solid var(--crm-border); border-radius: 10px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
-            .crm-ai-catalog-overview { display: flex; align-items: start; gap: 10px; }
-            .crm-ai-catalog-image { width: 44px; height: 64px; object-fit: contain; border-radius: 3px; flex-shrink: 0; }
+            .crm-ai-catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px; align-items: start; }
+            .crm-ai-catalog-card { display: grid; gap: 12px; padding: 14px; background: var(--crm-surface); border: 1px solid var(--crm-border); border-radius: 10px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
+            .crm-ai-catalog-overview { display: flex; align-items: start; gap: 12px; }
+            .crm-ai-catalog-image { width: 56px; height: 80px; object-fit: contain; border-radius: 3px; flex-shrink: 0; }
             .crm-ai-catalog-details { display: grid; gap: 3px; min-width: 0; }
-            .crm-ai-catalog-item-title { font-size: 13px; line-height: 1.4; }
+            .crm-ai-catalog-item-title { font-size: 14px; line-height: 1.35; color: var(--crm-text); }
             .crm-ai-catalog-subtitle, .crm-ai-catalog-description { margin: 0; color: var(--crm-muted); }
-            .crm-ai-catalog-more summary { cursor: pointer; min-height: 32px; align-content: center; color: var(--crm-muted); }
-            .crm-ai-catalog-expanded { display: grid; gap: 8px; padding-top: 4px; }
+            .crm-ai-catalog-subtitle { font-size: 12px; }
+            .crm-ai-catalog-notice { margin: 0; font-size: 11px; line-height: 1.5; color: var(--crm-muted); }
+            .crm-ai-catalog-expanded { display: grid; gap: 10px; font-size: 12px; }
             .crm-ai-catalog-attributes { display: grid; gap: 4px; margin: 0; }
-            .crm-ai-catalog-attributes > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+            .crm-ai-catalog-attributes > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 4px 12px; }
             .crm-ai-catalog-attributes dt { color: var(--crm-muted); }
-            .crm-ai-catalog-attributes dd { margin: 0; }
+            .crm-ai-catalog-attributes dd { margin: 0; color: var(--crm-text); }
             .crm-ai-catalog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-            .crm-ai-catalog-actions .crm-ai-reply-action, .crm-ai-catalog-link { min-height: 36px; padding: 6px 10px; box-sizing: border-box; font-size: 12px; }
+            .crm-ai-catalog-actions .crm-ai-reply-action, .crm-ai-catalog-link { min-height: 36px; padding: 6px 0; box-sizing: border-box; font-size: 12px; }
+            .crm-ai-catalog-actions .crm-ai-reply-action { padding-inline: 10px; }
             .crm-ai-catalog-link { display: inline-flex; align-items: center; color: var(--crm-accent); font-weight: 600; }
-            .crm-ai-catalog-more summary:focus-visible, .crm-ai-catalog-link:focus-visible { outline: 2px solid var(--crm-accent); outline-offset: 2px; border-radius: 3px; }
+            .crm-ai-catalog-link:focus-visible { outline: 2px solid var(--crm-accent); outline-offset: 2px; border-radius: 3px; }
             .crm-ai-panel--contact .crm-ai-msgs {
                 padding-bottom: 8px;
             }
@@ -2639,7 +2670,9 @@ function preferredWidgetLocale(script, state, localization) {
                             </div>
                         </div>
                     </div>
-                    <select class="crm-ai-language" hidden aria-label="${escapeAttr(t('Language'))}" data-i18n-aria-label="Language"></select>
+                    <div class="crm-ai-language-control" hidden>
+                        <select class="crm-ai-language" hidden aria-label="${escapeAttr(t('Language'))}" data-i18n-aria-label="Language"></select>
+                    </div>
                     <button type="button" class="crm-ai-close" aria-label="${escapeAttr(t("Close chat"))}" data-i18n-aria-label="Close chat">
                         <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
                     </button>

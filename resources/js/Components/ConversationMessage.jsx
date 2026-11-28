@@ -54,7 +54,7 @@ export function MessageBubble({ message }) {
                 >
                     <MarkdownMessage content={message.content} />
                 </div>
-                {isAssistant && <ChatCatalogCards catalogs={message.metadata?.catalogs} />}
+                {isAssistant && <ChatCatalogCards catalogs={message.metadata?.catalogs} message={message.content} />}
                 {isSystem && (
                     <p className="mt-2 text-xs opacity-75">
                         {t('System instructions (not shown to visitors)')}
