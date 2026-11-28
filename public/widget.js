@@ -515,6 +515,34 @@ function preferredWidgetLocale(script, state, localization) {
 }
 /* LOCALIZATION_HELPERS_END */
 
+function widgetSessionExpired(state, now = Date.now()) {
+    return Boolean(state.conversation_id) && (!Number.isFinite(state.last_activity_at)
+        || now - state.last_activity_at >= 30 * 60 * 1000);
+}
+
+function loadWidgetSession(storageKey) {
+    const parse = (value) => {
+        try {
+            const parsed = JSON.parse(value || '{}');
+            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        } catch {
+            return {};
+        }
+    };
+    const legacy = parse(localStorage.getItem(storageKey));
+    const state = parse(sessionStorage.getItem(storageKey));
+    state.visitor_id = state.visitor_id || legacy.visitor_id || crypto.randomUUID();
+    state.locale = state.locale || legacy.locale;
+    // Keep only browser preferences outside this tab's session.
+    localStorage.setItem(storageKey, JSON.stringify({ visitor_id: state.visitor_id, locale: state.locale }));
+    if (widgetSessionExpired(state)) {
+        for (const key of ['conversation_id', 'conversation_token', 'welcome_message', 'has_contact', 'last_activity_at']) {
+            delete state[key];
+        }
+    }
+    return state;
+}
+
 (function () {
     const serverBootstrap = /* __COREBOT_BOOTSTRAP__ */ null;
     const widgetLocalization = createWidgetLocalization(serverBootstrap?.localization);
@@ -525,7 +553,7 @@ function preferredWidgetLocale(script, state, localization) {
 
     const apiBase = serverBootstrap?.api_base || resolveApiBase(script);
     const storageKey = 'crm_ai_bot_' + botKey;
-    const state = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    const state = loadWidgetSession(storageKey);
     const initialPreferredLocale = preferredWidgetLocale(script, state, serverBootstrap?.localization);
     let identityRevision = 0;
     let identityProvider = (window.CorebotSettings?.[botKey] || window.CorebotSettings)?.identityToken || null;
@@ -537,7 +565,7 @@ function preferredWidgetLocale(script, state, localization) {
             identityProvider = provider;
             state.visitor_id = crypto.randomUUID();
             delete state.identity_subject;
-            localStorage.setItem(storageKey, JSON.stringify(state));
+            sessionStorage.setItem(storageKey, JSON.stringify(state));
             if (isOpen) await startConversation();
         },
     };
@@ -554,7 +582,7 @@ function preferredWidgetLocale(script, state, localization) {
     }
 
     state.visitor_id = state.visitor_id || crypto.randomUUID();
-    localStorage.setItem(storageKey, JSON.stringify(state));
+    sessionStorage.setItem(storageKey, JSON.stringify(state));
 
     const DEFAULT_CONFIG = {
         title: 'Support',
@@ -643,7 +671,7 @@ function preferredWidgetLocale(script, state, localization) {
 
     const hostLanguageObserver = new MutationObserver(() => {
         delete state.locale;
-        localStorage.setItem(storageKey, JSON.stringify(state));
+        sessionStorage.setItem(storageKey, JSON.stringify(state));
         loadRemoteConfig(preferredWidgetLocale(script, state, serverBootstrap?.localization)).then(applyRemoteConfig);
     });
     hostLanguageObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
@@ -684,6 +712,7 @@ function preferredWidgetLocale(script, state, localization) {
 
         const text = input.value.trim();
         if (!text) return;
+        if (widgetSessionExpired(state)) resetConversation(state.conversation_id);
 
         for (let attempt = 0; attempt < 2; attempt++) {
             if (!state.conversation_id || !state.conversation_token) {
@@ -691,6 +720,8 @@ function preferredWidgetLocale(script, state, localization) {
                 if (!state.conversation_id) return;
             }
 
+            state.last_activity_at = Date.now();
+            sessionStorage.setItem(storageKey, JSON.stringify(state));
             input.value = '';
             messages.querySelectorAll('[data-reply]').forEach((action) => {
                 action.dataset.expired = 'true';
@@ -809,6 +840,7 @@ function preferredWidgetLocale(script, state, localization) {
         button.setAttribute('aria-label', t(isOpen ? 'Close chat' : 'Open support chat'));
 
         if (isOpen) {
+            if (widgetSessionExpired(state)) resetConversation(state.conversation_id);
             clearUnreadNotification();
             ensureInitialContent();
 
@@ -874,10 +906,11 @@ function preferredWidgetLocale(script, state, localization) {
             const res = await post('/start', startPayload());
             state.conversation_id = res.conversation_id;
             state.conversation_token = res.conversation_token;
+            state.last_activity_at = Date.now();
             state.welcome_message = res.welcome_message || welcomeText();
             applyLocalization(res.localization);
             applyContactConfig(res);
-            localStorage.setItem(storageKey, JSON.stringify(state));
+            sessionStorage.setItem(storageKey, JSON.stringify(state));
             startManualMessagePolling();
 
             if (res.widget) {
@@ -896,7 +929,7 @@ function preferredWidgetLocale(script, state, localization) {
             state.conversation_id = null;
             delete state.conversation_token;
             delete state.welcome_message;
-            localStorage.setItem(storageKey, JSON.stringify(state));
+            sessionStorage.setItem(storageKey, JSON.stringify(state));
         } finally {
             isStarting = false;
             setLoading(false);
@@ -922,7 +955,7 @@ function preferredWidgetLocale(script, state, localization) {
         if (!localization) return;
         widgetLocalization.set(localization);
         if (state.locale) state.locale = widgetLocalization.locale();
-        localStorage.setItem(storageKey, JSON.stringify(state));
+        sessionStorage.setItem(storageKey, JSON.stringify(state));
         crmRoot.lang = widgetLocalization.locale();
         crmRoot.dir = widgetLocalization.direction();
         const languages = widgetLocalization.languages();
@@ -957,7 +990,7 @@ function preferredWidgetLocale(script, state, localization) {
 
         if (config.welcome_message) {
             state.welcome_message = config.welcome_message;
-            localStorage.setItem(storageKey, JSON.stringify(state));
+            sessionStorage.setItem(storageKey, JSON.stringify(state));
         }
 
         const welcome = messages.querySelector('[data-welcome]');
@@ -993,11 +1026,12 @@ function preferredWidgetLocale(script, state, localization) {
         latestManualMessageId = 0;
         delete state.conversation_id;
         delete state.conversation_token;
+        delete state.last_activity_at;
         delete state.welcome_message;
         delete state.has_contact;
         contactConfig.has_contact = false;
         contactConfig.countryCode = null;
-        localStorage.setItem(storageKey, JSON.stringify(state));
+        sessionStorage.setItem(storageKey, JSON.stringify(state));
         hideContact();
         renderContactForm({});
         applySupportMode('ai');
@@ -1025,7 +1059,7 @@ function preferredWidgetLocale(script, state, localization) {
             resetConversation(state.conversation_id);
             state.visitor_id = crypto.randomUUID();
             state.identity_subject = subject;
-            localStorage.setItem(storageKey, JSON.stringify(state));
+            sessionStorage.setItem(storageKey, JSON.stringify(state));
         }
         return token;
     }
@@ -1380,7 +1414,7 @@ function preferredWidgetLocale(script, state, localization) {
     function completeContactSubmission() {
         contactConfig.has_contact = true;
         state.has_contact = true;
-        localStorage.setItem(storageKey, JSON.stringify(state));
+        sessionStorage.setItem(storageKey, JSON.stringify(state));
         updateChatAvailability();
 
         const card = contact.querySelector('.crm-ai-contact-card');
@@ -1438,7 +1472,7 @@ function preferredWidgetLocale(script, state, localization) {
 
         if (res.has_contact) {
             state.has_contact = true;
-            localStorage.setItem(storageKey, JSON.stringify(state));
+            sessionStorage.setItem(storageKey, JSON.stringify(state));
             hideContact();
         }
 

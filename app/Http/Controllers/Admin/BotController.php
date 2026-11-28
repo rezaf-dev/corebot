@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Bot;
+use App\Support\DuplicateBot;
 use App\Support\TenantAccess;
 use App\Support\WidgetAsset;
 use App\Support\WidgetConfig;
@@ -58,6 +59,14 @@ class BotController extends Controller
         $bot->update($this->validated($request));
 
         return redirect()->route('bots.index')->with('success', 'Bot updated.');
+    }
+
+    public function duplicate(Bot $bot, TenantAccess $access, DuplicateBot $duplicator): RedirectResponse
+    {
+        $access->ensureCanAccess(auth()->user(), $bot);
+        $copy = $duplicator->handle($bot);
+
+        return redirect()->route('bots.edit', $copy)->with('success', 'Bot duplicated. The copy is inactive until you activate it.');
     }
 
     public function destroy(Bot $bot, TenantAccess $access): RedirectResponse

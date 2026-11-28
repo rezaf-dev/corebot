@@ -1,4 +1,5 @@
 import { t } from '@/localization';
+import BotPromptGuide from '@/Components/BotPromptGuide';
 import Checkbox from '@/Components/Checkbox';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -154,7 +155,8 @@ export default function Form({ bot, widgetSnippet = null, integrationTypes = [] 
                             />
                             <TextAreaField
                                 id="system_prompt"
-                                label={t("System prompt")}
+                                label={t("Master prompt")}
+                                labelAction={<BotPromptGuide />}
                                 value={data.system_prompt}
                                 onChange={(value) => setData('system_prompt', value)}
                                 error={errors.system_prompt}
@@ -325,10 +327,13 @@ function FormField({ id, label, value, onChange, error, placeholder, hint }) {
     );
 }
 
-function TextAreaField({ id, label, value, onChange, error, rows = 4, placeholder, hint, mono = false }) {
+function TextAreaField({ id, label, labelAction, value, onChange, error, rows = 4, placeholder, hint, mono = false }) {
     return (
         <div>
-            <InputLabel htmlFor={id} value={t(label)} />
+            <div className="flex items-center gap-1">
+                <InputLabel htmlFor={id} value={t(label)} />
+                {labelAction}
+            </div>
             <textarea
                 id={id}
                 rows={rows}

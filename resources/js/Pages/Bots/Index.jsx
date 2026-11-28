@@ -204,10 +204,23 @@ const actionLinkClass =
     'inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-xs font-semibold normal-case tracking-normal text-gray-700 shadow-sm transition hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:border-gray-500 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 dark:focus:ring-offset-gray-800';
 
 function BotActions({ bot, onDelete, compact = false }) {
+    const [duplicating, setDuplicating] = useState(false);
+
+    const duplicate = () => {
+        if (duplicating) return;
+        router.post(route('bots.duplicate', bot.id), {}, {
+            onStart: () => setDuplicating(true),
+            onFinish: () => setDuplicating(false),
+        });
+    };
+
     return (
         <div className={`flex flex-wrap gap-2 ${compact ? '' : 'justify-end'}`}>
             <Link href={route('bots.edit', bot.id)} className={actionLinkClass}>{t("Edit")}</Link>
             <Link href={route('knowledge-sources.index')} className={actionLinkClass}>{t("Knowledge")}</Link>
+            <button type="button" onClick={duplicate} disabled={duplicating} className={actionLinkClass}>
+                {duplicating ? t("Duplicating...") : t("Duplicate")}
+            </button>
             {!compact && (
                 <button
                     type="button"

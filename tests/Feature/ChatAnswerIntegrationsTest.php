@@ -45,7 +45,7 @@ it('passes enabled integration tools to the chat completion', function () {
         ->withArgs(function ($passedTenant, array $messages, array $options) use ($tenant) {
             return $passedTenant->is($tenant)
                 && str_contains($messages[0]['content'], 'CRM support assistant')
-                && count($options['tools'] ?? []) === 1
+                && count($options['tools'] ?? []) === 2
                 && str_starts_with($options['tools'][0]->name(), 'integration_');
         })
         ->andReturn([

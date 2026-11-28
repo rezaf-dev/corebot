@@ -46,7 +46,7 @@ assert.ok(context.catalogMarkup([noticeCatalog], {}, 'Here are your books.').inc
     const identity = vm.createContext({ identityRevision: 0,
         state: { conversation_id: 1, identity_subject: 'alice' }, identityProvider: async () => token('bob'),
         atob, TextDecoder, crypto: { randomUUID: () => 'new-browser-id' }, storageKey: 'chat',
-        localStorage: { setItem: (_, value) => writes.push(value) },
+        sessionStorage: { setItem: (_, value) => writes.push(value) },
         resetConversation: () => { resets++; delete identity.state.conversation_id; },
     });
     vm.runInContext(slice('    async function currentIdentityToken(', '    async function post('), identity);
@@ -95,8 +95,8 @@ assert.ok(context.catalogMarkup([noticeCatalog], {}, 'Here are your books.').inc
     let submit;
     let fallbackCalls = 0;
     const accountSwitch = vm.createContext({
-        identityRevision: 0, form: { addEventListener: (_, handler) => { submit = handler; } },
-        isLoading: false, isStarting: false, state: { conversation_id: 1, conversation_token: 'old' }, input: { value: 'Private question' },
+        identityRevision: 0, sessionStorage: { setItem: () => {} }, storageKey: 'chat', form: { addEventListener: (_, handler) => { submit = handler; } },
+        isLoading: false, isStarting: false, state: { conversation_id: 1, conversation_token: 'old', last_activity_at: Date.now() }, input: { value: 'Private question' },
         messages: { querySelectorAll: () => [] }, hideSuggestedPrompts: () => {},
         add: () => ({}), scrollToBottom: () => {}, setLoading: () => {}, t: (key) => key,
         streamMessage: async () => {
@@ -107,7 +107,7 @@ assert.ok(context.catalogMarkup([noticeCatalog], {}, 'Here are your books.').inc
         identityChangedError: () => Object.assign(new Error('Changed'), { conversationReset: true, identityChanged: true }),
         post: async () => { fallbackCalls++; },
     });
-    vm.runInContext(slice("    form.addEventListener('submit',", "    contact.addEventListener('submit',"), accountSwitch);
+    vm.runInContext(slice('function widgetSessionExpired(', 'function loadWidgetSession(') + slice("    form.addEventListener('submit',", "    contact.addEventListener('submit',"), accountSwitch);
     await submit({ preventDefault() {} });
     assert.equal(fallbackCalls, 0, 'old messages cannot be replayed as the new account after a stream failure');
     assert.equal(accountSwitch.input.value, 'Private question', 'account change preserves the draft without sending');

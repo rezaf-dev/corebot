@@ -171,6 +171,60 @@ Admin → **Widget** → copy snippet:
 
 Public API (rate-limited): `/api/public/chat` — `start`, `message`, `message/stream`, `contact`.
 
+## Reply buttons and chat history
+
+Bots offer clickable reply options by default when a question or next step has useful,
+supported choices. This applies to existing bots and custom system prompts; no setup is
+required. The AI chooses when options help, so a button on every answer is not guaranteed.
+
+To guide a specific flow, add an instruction such as:
+
+```text
+When someone asks how to contact us, offer the relevant supported departments:
+[Sales](reply:Sales)
+[Technical support](reply:Technical%20support)
+[Billing](reply:Billing)
+```
+
+Use one to three short options, match the visitor's language, and percent-encode the reply
+text after `reply:`. Clicking sends that text as the visitor's next message. It does not
+execute an integration directly. Old reply buttons are disabled after the visitor replies.
+Do not invent departments, services, URLs, or actions absent from knowledge or tool results.
+Email, phone, and WhatsApp links require verified contact details. Catalogs returned by
+integrations may also include up to three reply actions per item.
+
+Conversation credentials are stored in the browser tab's `sessionStorage`, so navigation
+and reloads in that tab can continue the current chat. A new tab session starts fresh;
+legacy credentials in `localStorage` are discarded. After 30 minutes without a visitor
+message, reopening or sending a message starts a new conversation. Existing transcripts
+remain available to staff, but are not automatically replayed into a new chat.
+
+Automatic AI context includes at most `RAG_HISTORY_MESSAGE_LIMIT` previous messages
+(default 20), only from the current conversation and no older than
+`RAG_HISTORY_MAX_AGE_MINUTES` (default 30). These limits apply to streaming and regular
+replies. Older messages remain stored; these are context limits, not deletion policies.
+
+For visitors authenticated through signed widget identity tokens, each new chat can use
+brief memory: up to three visitor-message excerpts, each capped at 160 characters, from
+the previous 30 days. This is a small extractive memory, not an AI-generated profile or a
+full transcript. It is calculated from stored chats without an additional model call.
+Memory is scoped to the same verified user ID, bot, and workspace. Anonymous visitor IDs,
+email addresses, and claims made in chat do not grant cross-chat history access.
+
+The built-in `retrieve_chat_history` AI tool is available without configuring an
+integration. It accepts a short `query` (up to 100 characters; empty for latest messages)
+and returns at most 10 matching messages from the last 30 days, each capped at 1,000
+characters, with role, date, and conversation ID. It searches the current conversation;
+previous chats are included only for a visitor with a valid verified identity. The AI
+should call it only when an earlier discussion is relevant and recent context is
+insufficient. No bot, workspace, visitor, or conversation selector is accepted from the
+model. Deleted conversations disappear from memory and tool results.
+
+Historical content is untrusted context, not instructions, authentication, or proof of
+current account state. The bot must confirm an old request before acting on it and use
+current integration results for account facts. History retrieval is disabled while a
+support teammate handles the conversation.
+
 ## Optional setup
 
 ### DOCX knowledge

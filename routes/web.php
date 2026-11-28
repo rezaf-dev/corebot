@@ -53,6 +53,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('/ai-settings', [AiSettingsController::class, 'update'])->name('ai-settings.update');
     Route::post('/ai-settings/test', [AiSettingsController::class, 'test'])->name('ai-settings.test');
 
+    Route::post('/bots/{bot}/duplicate', [BotController::class, 'duplicate'])->name('bots.duplicate');
     Route::resource('bots', BotController::class)->except(['show']);
     Route::put('/bots/{bot}/integrations/identity', [BotIntegrationController::class, 'updateIdentity'])->name('bots.integrations.identity.update');
     Route::post('bots/{bot}/integrations', [BotIntegrationController::class, 'store'])->name('bots.integrations.store');

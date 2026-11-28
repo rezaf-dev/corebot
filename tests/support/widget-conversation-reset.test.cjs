@@ -3,6 +3,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync(require('node:path').resolve(__dirname, '../../public/widget.js'), 'utf8');
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
+const sessionHelpers = section('function widgetSessionExpired(', '(function () {');
 const resetAndRequests = section('    function resetConversation(', '    function applySupportMode(');
 const submitCode = section("    form.addEventListener('submit',", "    contact.addEventListener('submit',");
 const streamCode = section('    async function streamMessage(', '    function applyConfig(');
@@ -13,11 +14,11 @@ function harness(fetch) {
     const bubbles = [];
     let submit;
     const context = vm.createContext({ identityRevision: 0,
-        state: { conversation_id: 7, conversation_token: 'old-token', visitor_id: 'visitor', locale: 'tr', welcome_message: 'Old welcome', has_contact: true },
+        state: { conversation_id: 7, last_activity_at: Date.now(), conversation_token: 'old-token', visitor_id: 'visitor', locale: 'tr', welcome_message: 'Old welcome', has_contact: true },
         contactConfig: { has_contact: true, countryCode: 'TR' },
         manualMessagePolling: 42, latestManualMessageId: 100, manualMessageRequestRunning: false,
         window: { clearInterval: (id) => cleared.push(id), setInterval: () => 43 },
-        localStorage: { setItem: (key, value) => stored.set(key, JSON.parse(value)) }, storageKey: 'chat',
+        sessionStorage: { setItem: (key, value) => stored.set(key, JSON.parse(value)) }, storageKey: 'chat',
         hideContact: () => {}, renderContactForm: () => {}, applySupportMode: () => {}, clearUnreadNotification: () => {},
         showWelcomeMessage: () => { bubbles.length = 0; },
         identityProvider: null, renderCatalogs: () => {},
@@ -34,10 +35,10 @@ function harness(fetch) {
             context.state.conversation_id = 8;
             context.state.conversation_token = 'new-token';
             context.showWelcomeMessage();
-            context.localStorage.setItem('chat', JSON.stringify(context.state));
+            context.sessionStorage.setItem('chat', JSON.stringify(context.state));
         },
     });
-    vm.runInContext(resetAndRequests + streamCode + submitCode, context);
+    vm.runInContext(sessionHelpers + resetAndRequests + streamCode + submitCode, context);
     return { context, stored, cleared, bubbles, submit: () => submit({ preventDefault() {} }) };
 }
 const failed = (status) => ({ ok: false, status, json: async () => ({ message: 'Failure' }) });
@@ -80,6 +81,18 @@ function delivered() {
         assert.equal(chat.context.input.value, '');
         assert.equal(chat.context.isLoading, false);
     }
+
+    const idleRequests = [];
+    const idle = harness(async (_, options) => {
+        idleRequests.push(JSON.parse(options.body));
+        return delivered();
+    });
+    idle.context.state.last_activity_at = Date.now() - 31 * 60 * 1000;
+    await idle.submit();
+    assert.equal(idleRequests.length, 1, 'expired sessions start fresh before sending');
+    assert.equal(idleRequests[0].conversation_id, 8);
+    assert.equal(idleRequests[0].message, 'New question');
+    assert.deepEqual(idle.bubbles.map((bubble) => bubble.text), ['New question', 'Delivered']);
 
     const serverFailure = harness(async () => failed(503));
     await serverFailure.submit();

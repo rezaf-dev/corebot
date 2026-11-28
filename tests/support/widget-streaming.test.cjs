@@ -86,7 +86,8 @@ for (const locale of ['en', 'fa', 'ar', 'tr', 'it', 'es']) {
         currentIdentityToken: async () => null, renderCatalogs: () => {},
         form: { addEventListener: (_, handler) => { submit = handler; } },
         isLoading: false, isStarting: false,
-        input: { value: 'Help' }, state: { conversation_id: 1, conversation_token: 'token' },
+        input: { value: 'Help' }, state: { conversation_id: 1, conversation_token: 'token', last_activity_at: Date.now() },
+        sessionStorage: { setItem: () => {} }, storageKey: 'chat',
         messages: { querySelectorAll: () => [] }, hideSuggestedPrompts: () => {},
         add: () => ({ remove: () => { throw new Error('Fallback handoff must remain visible'); } }),
         scrollToBottom: () => {}, setLoading: () => {},
@@ -97,7 +98,7 @@ for (const locale of ['en', 'fa', 'ar', 'tr', 'it', 'es']) {
         shouldPromptContact: () => false,
         setBubbleText: () => { throw new Error('Do not show an error for a successful handoff'); },
     });
-    vm.runInContext(submitFunction, context);
+    vm.runInContext(widgetSource.slice(widgetSource.indexOf('function widgetSessionExpired('), widgetSource.indexOf('function loadWidgetSession(')) + submitFunction, context);
     await submit({ preventDefault() {} });
     assert.equal(acknowledged, true, 'regular response fallback shows handoff acknowledgement');
     assert.equal(mode, 'human');
