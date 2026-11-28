@@ -447,7 +447,7 @@ function catalogWebUrl(value) {
     } catch { return null; }
 }
 
-function catalogMarkup(catalogs) {
+function catalogMarkup(catalogs, labels = {}) {
     return catalogs.slice(0, 3).filter((catalog) => catalog?.type === 'catalog' && Array.isArray(catalog.items)).map((catalog) => {
         const title = typeof catalog.title === 'string' ? '<p class="crm-ai-catalog-title">' + escapeHtml(catalog.title) + '</p>' : '';
         const items = catalog.items.slice(0, 12).filter((item) => typeof item?.title === 'string').map((item) => {
@@ -456,14 +456,15 @@ function catalogMarkup(catalogs) {
             const text = (key, tag, css) => typeof item[key] === 'string' ? '<' + tag + ' class="' + css + '">' + escapeHtml(item[key]) + '</' + tag + '>' : '';
             const attributes = item.attributes && typeof item.attributes === 'object' ? Object.entries(item.attributes).slice(0, 6).filter(([label, value]) => typeof value === 'string').map(([label, value]) => '<div><dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd></div>').join('') : '';
             const actions = Array.isArray(item.actions) ? item.actions.slice(0, 3).filter((action) => action?.type === 'reply' && typeof action.label === 'string' && typeof action.message === 'string' && action.message.trim() && action.message.length <= 500).map((action) => '<button type="button" class="crm-ai-reply-action" data-reply="' + encodeURIComponent(action.message) + '">' + escapeHtml(action.label) + '</button>').join('') : '';
-            return '<article class="crm-ai-catalog-card">'
+            const details = text('description', 'p', 'crm-ai-catalog-description') + (attributes ? '<dl class="crm-ai-catalog-attributes">' + attributes + '</dl>' : '');
+            const link = url ? '<a class="crm-ai-catalog-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(typeof item.button_label === 'string' ? item.button_label : (labels.view || 'View item')) + '</a>' : '';
+            return '<article class="crm-ai-catalog-card" dir="auto">'
+                + '<div class="crm-ai-catalog-overview">'
                 + (image ? '<img class="crm-ai-catalog-image" src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '')
                 + '<div class="crm-ai-catalog-details">' + text('title', 'h4', 'crm-ai-catalog-item-title')
-                + text('subtitle', 'p', 'crm-ai-catalog-subtitle') + text('description', 'p', 'crm-ai-catalog-description')
-                + text('price', 'p', 'crm-ai-catalog-price')
-                + (attributes ? '<dl class="crm-ai-catalog-attributes">' + attributes + '</dl>' : '')
-                + (url ? '<a class="crm-ai-catalog-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(typeof item.button_label === 'string' ? item.button_label : item.title) + '</a>' : '')
-                + '<div class="crm-ai-catalog-actions">' + actions + '</div></div></article>';
+                + text('subtitle', 'p', 'crm-ai-catalog-subtitle') + text('price', 'p', 'crm-ai-catalog-price') + '</div></div>'
+                + (details ? '<details class="crm-ai-catalog-more"><summary>' + escapeHtml(labels.details || 'Details') + '</summary><div class="crm-ai-catalog-expanded">' + details + '</div></details>' : '')
+                + (actions || link ? '<div class="crm-ai-catalog-actions">' + actions + link + '</div>' : '') + '</article>';
         }).join('');
         return '<section class="crm-ai-catalog">' + title + '<div class="crm-ai-catalog-grid">' + items + '</div>' + (typeof catalog.notice === 'string' ? '<p class="crm-ai-catalog-subtitle">' + escapeHtml(catalog.notice) + '</p>' : '') + '</section>';
     }).join('');
@@ -1758,7 +1759,7 @@ function preferredWidgetLocale(script, state, localization) {
         content.querySelector('.crm-ai-catalogs')?.remove();
         const container = document.createElement('div');
         container.className = 'crm-ai-catalogs';
-        container.innerHTML = catalogMarkup(catalogs);
+        container.innerHTML = catalogMarkup(catalogs, { details: t('Details'), view: t('View item') });
         content.appendChild(container);
         scrollToBottom();
     }
@@ -2400,19 +2401,26 @@ function preferredWidgetLocale(script, state, localization) {
                 background: var(--crm-bg);
             }
             .crm-ai-contact.is-visible { display: block; }
-            .crm-ai-catalogs { display: grid; gap: 12px; margin-top: 10px; min-width: 0; }
-            .crm-ai-catalog { display: grid; gap: 10px; }
+            .crm-ai-catalogs { display: grid; gap: 10px; margin-top: 10px; min-width: 0; }
+            .crm-ai-catalog { display: grid; gap: 8px; }
             .crm-ai-catalog-title, .crm-ai-catalog-item-title, .crm-ai-catalog-price { font-weight: 600; margin: 0; }
-            .crm-ai-catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; }
-            .crm-ai-catalog-attributes { margin: 0; }
+            .crm-ai-catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 8px; align-items: start; }
+            .crm-ai-catalog-card { display: grid; gap: 8px; padding: 10px; background: var(--crm-surface); border: 1px solid var(--crm-border); border-radius: 10px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
+            .crm-ai-catalog-overview { display: flex; align-items: start; gap: 10px; }
+            .crm-ai-catalog-image { width: 44px; height: 64px; object-fit: contain; border-radius: 3px; flex-shrink: 0; }
+            .crm-ai-catalog-details { display: grid; gap: 3px; min-width: 0; }
+            .crm-ai-catalog-item-title { font-size: 13px; line-height: 1.4; }
+            .crm-ai-catalog-subtitle, .crm-ai-catalog-description { margin: 0; color: var(--crm-muted); }
+            .crm-ai-catalog-more summary { cursor: pointer; min-height: 32px; align-content: center; color: var(--crm-muted); }
+            .crm-ai-catalog-expanded { display: grid; gap: 8px; padding-top: 4px; }
+            .crm-ai-catalog-attributes { display: grid; gap: 4px; margin: 0; }
+            .crm-ai-catalog-attributes > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
             .crm-ai-catalog-attributes dt { color: var(--crm-muted); }
             .crm-ai-catalog-attributes dd { margin: 0; }
-            .crm-ai-catalog-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-            .crm-ai-catalog-card { display: flex; flex-direction: column; gap: 12px; padding: 12px; background: var(--crm-surface); border: 1px solid var(--crm-border); border-radius: 12px; overflow: hidden; }
-            .crm-ai-catalog-image { width: 100%; height: 150px; object-fit: contain; border-radius: 5px; flex-shrink: 0; }
-            .crm-ai-catalog-details { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
-            .crm-ai-catalog-subtitle, .crm-ai-catalog-description { margin: 0; color: var(--crm-muted); }
-            .crm-ai-catalog-link { color: var(--crm-accent); font-weight: 600; }
+            .crm-ai-catalog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+            .crm-ai-catalog-actions .crm-ai-reply-action, .crm-ai-catalog-link { min-height: 36px; padding: 6px 10px; box-sizing: border-box; font-size: 12px; }
+            .crm-ai-catalog-link { display: inline-flex; align-items: center; color: var(--crm-accent); font-weight: 600; }
+            .crm-ai-catalog-more summary:focus-visible, .crm-ai-catalog-link:focus-visible { outline: 2px solid var(--crm-accent); outline-offset: 2px; border-radius: 3px; }
             .crm-ai-panel--contact .crm-ai-msgs {
                 padding-bottom: 8px;
             }
