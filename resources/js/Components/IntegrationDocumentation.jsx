@@ -1,3 +1,4 @@
+import catalogDocumentation from '../../../CATALOG.md?raw';
 import { t } from '@/localization';
 import Modal from '@/Components/Modal';
 import SecondaryButton from '@/Components/SecondaryButton';
@@ -83,14 +84,23 @@ Corebot sends JSON: {event:"chatbot.integration", integration:{id,name,type}, bo
 For a user-specific action, require identity.user_id, resolve that user in our database, and authorize the requested action and resource ownership. Never use arguments, conversation contact details, name, or email to choose the authenticated user. Do not accept identity.user_id without authenticating the Corebot request.
 Validate all action arguments, execute only the intended action, and return a minimal JSON result with a 2xx status on success and an appropriate non-2xx status on failure. Protect duplicate-sensitive operations against repeated execution using the application's existing patterns. Do not return credentials or unnecessary personal data.
 Add tests for invalid bearer tokens, missing identity when required, unauthorized users/resources, invalid arguments, and a successful action. Explain how to configure the same bearer token in Corebot and test user-specific actions from a logged-in widget conversation.`;
+    const catalogPrompt = `Implement catalog search, cards, and follow-up requests for Corebot bot ${bot.public_key} using this application's existing stack and conventions.
+${integration ? `Integration: ${integration.name}. Endpoint: ${integration.config?.url || '<configure URL>'}.` : 'Configure a catalog search integration and only the request operations supported by this application.'}
+Follow the implementation contract below. Configure Display catalog cards from response in Corebot. Do not invent storage URLs, availability, prices, or request capabilities. Explain the required Corebot integration settings and verify the complete chat flow.
+
+${catalogDocumentation}`;
     const identity = topic === 'identity';
+    const catalog = topic === 'catalog';
     return <Modal show={Boolean(topic)} onClose={onClose} maxWidth="3xl">
         <div className="flex items-center justify-between gap-3 border-b border-gray-200 p-5 dark:border-gray-700">
-            <DialogTitle className="text-lg font-semibold text-gray-900 dark:text-white">{t(identity ? 'Connect your website login' : 'Webhook setup guide')}</DialogTitle>
+            <DialogTitle className="text-lg font-semibold text-gray-900 dark:text-white">{t(identity ? 'Connect your website login' : catalog ? 'Catalog setup guide' : 'Webhook setup guide')}</DialogTitle>
             <SecondaryButton type="button" onClick={onClose}>{t('Close')}</SecondaryButton>
         </div>
         <div className="space-y-6 overflow-y-auto p-5 text-sm text-gray-700 dark:text-gray-300">
-            {identity ? <>
+            {catalog ? <>
+                <p>{t('Copy these instructions to your coding agent to implement catalog search, image cards, and requests through chat.')}</p>
+                <CopyableCode label="Catalog instructions for your coding agent" value={catalogPrompt} />
+            </> : identity ? <>
                 <ol className="list-decimal space-y-2 ps-5">
                     <li>{t('Open Logged-in user setup. Copy the automatically generated secret to your website backend as COREBOT_IDENTITY_SECRET, then save. Never put the secret in browser code.')}</li>
                     <li>{t('Give the implementation prompt below to your website developer or coding agent. Provide the secret separately through your backend environment settings.')}</li>

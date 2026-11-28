@@ -114,7 +114,10 @@ export default function BotIntegrationsSection({ integrationTypes }) {
             </div>
 
             <IntegrationIdentitySettings bot={bot} onHelp={() => setHelp({ topic: 'identity' })} />
-            <SecondaryButton type="button" onClick={() => setHelp({ topic: 'webhook' })}>{t('Webhook setup guide')}</SecondaryButton>
+            <div className="flex flex-wrap gap-2">
+                <SecondaryButton type="button" onClick={() => setHelp({ topic: 'webhook' })}>{t('Webhook setup guide')}</SecondaryButton>
+                <SecondaryButton type="button" onClick={() => setHelp({ topic: 'catalog' })}>{t('Catalog setup guide')}</SecondaryButton>
+            </div>
             <IntegrationDocumentation bot={bot} topic={help?.topic} integration={help?.integration} onClose={() => setHelp(null)} />
 
             <InputError message={errors?.integration_test} className="mt-4" />
@@ -275,6 +278,7 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                                 <Checkbox checked={form.data.config.display_response} onChange={(event) => form.setData('config', { ...form.data.config, display_response: event.target.checked })} />
                                 <span className="text-sm text-gray-900 dark:text-white">{t('Display catalog cards from response')}</span>
                             </label>
+                            <SecondaryButton type="button" onClick={() => setHelp({ topic: 'catalog', integration: { name: form.data.name, config: form.data.config } })}>{t('Catalog setup guide')}</SecondaryButton>
                             <InputError message={form.errors['config.display_response']} className="mt-1" />
                         </div>
                     )}
