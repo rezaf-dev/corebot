@@ -41,7 +41,7 @@ class BotController extends Controller
         $bot->load('integrations');
 
         return Inertia::render('Bots/Form', [
-            'bot' => $bot,
+            'bot' => [...$bot->toArray(), 'identity_configured' => filled($bot->identity_secret)],
             'integrationTypes' => [
                 ['value' => 'webhook', 'label' => 'Webhook'],
                 ['value' => 'create_lead', 'label' => 'Create lead'],

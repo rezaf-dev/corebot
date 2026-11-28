@@ -51,3 +51,19 @@ it('returns to the bot edit page with integrations after creating one', function
             ->where('bot.integrations.0.name', 'New lead capture')
         );
 });
+
+it('exposes only identity setup status in integrations and removes it from widget installation', function (bool $configured) {
+    $secret = $configured ? str_repeat('s', 64) : null;
+    $bot = Bot::factory()->create(['identity_secret' => $secret]);
+    $admin = User::factory()->create(['tenant_id' => $bot->tenant_id, 'role' => 'tenant_admin']);
+
+    $this->actingAs($admin)->get(route('bots.edit', $bot))
+        ->assertSuccessful()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('bot.identity_configured', $configured)
+            ->missing('bot.identity_secret'));
+    $this->get(route('widget.install'))->assertSuccessful()
+        ->assertInertia(fn (Assert $page) => $page
+            ->missing('bots.0.identity_configured')
+            ->missing('bots.0.identity_secret'));
+})->with([false, true]);

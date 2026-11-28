@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { webcrypto } from 'node:crypto';
 import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { transformWithOxc } from 'vite';
@@ -10,7 +11,7 @@ import { resolveWidgetText } from '../../resources/js/widget-settings.js';
 // Render the real JSX and invoke its controls with a small state harness.
 // This needs no additional browser or DOM dependency.
 async function pageHarness(path, name, overrides = {}) {
-    const source = fs.readFileSync(path, 'utf8').replace(/^import[\s\S]*?;\s*/gm, '').replace('export default function', 'function');
+    const source = fs.readFileSync(path, 'utf8').replace(/^import[\s\S]*?;\s*/gm, '').replace('export default function', 'function').replaceAll('export function', 'function');
     const { code } = await transformWithOxc(source, path, { jsx: { runtime: 'classic' } });
     const states = [];
     let cursor = 0;
@@ -25,10 +26,14 @@ async function pageHarness(path, name, overrides = {}) {
             return React.createElement(type, props, ...children);
         } },
         t,
+        crypto: webcrypto,
         resolveWidgetText,
-        WidgetIdentitySettings: () => null,
+        IntegrationIdentitySettings: () => null,
+        IntegrationDocumentation: () => null,
+        Modal: ({ show, children }) => show ? React.createElement('div', { role: 'dialog' }, children) : null,
+        DialogTitle: ({ children, ...props }) => React.createElement('h2', props, children),
         usePage: () => ({ props: { auth: { capabilities: { configure: true } } } }),
-        SecondaryButton: ({ children, ...props }) => React.createElement('button', props, children),
+        SecondaryButton: ({ children, ...props }) => { controls.push({ ...props, type: 'button', children: [children] }); return React.createElement('button', props, children); },
         useState: (initial) => {
             const index = cursor++;
             if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
@@ -47,14 +52,14 @@ async function pageHarness(path, name, overrides = {}) {
         useForm: (initial, remembered) => {
             initial = remembered ?? initial;
             data ??= initial;
-            return { data, setData: (key, value) => { data = typeof key === 'string' ? { ...data, [key]: value } : key; }, errors: {}, setDefaults: () => {} };
+            return { data, setData: (key, value) => { data = typeof key === 'string' ? { ...data, [key]: value } : key; }, errors: {}, setDefaults: () => {}, reset: () => { data = initial; }, clearErrors: () => {}, put: (...args) => overrides.onPut?.(...args) };
         },
         AuthenticatedLayout: ({ children }) => React.createElement('main', null, children),
         Head: () => null,
         Link: ({ children, href, preserveState, preserveScroll, ...props }) => React.createElement('a', { href, ...props }, children),
         InputLabel: ({ htmlFor, value }) => React.createElement('label', { htmlFor }, value),
         InputError: () => null,
-        TextInput: (props) => React.createElement('input', props),
+        TextInput: (props) => { controls.push({ tag: 'input', ...props }); return React.createElement('input', props); },
         Checkbox: (props) => React.createElement('input', { ...props, type: 'checkbox' }),
         PrimaryButton: ({ children, ...props }) => React.createElement('button', props, children),
         route: (name) => `/routes/${name}`,
@@ -232,16 +237,59 @@ deletionRequest[1].onFinish();
 assert.deepEqual(deletionEvents, ['stop', 'cancel', 'start']);
 console.log('Open conversation deletion polling checks passed.');
 
-const identity = await pageHarness('resources/js/Components/WidgetIdentitySettings.jsx', 'WidgetIdentitySettings');
-html = identity.render({ bot: { id: 1, public_key: 'bot_test', identity_configured: true } });
-assert.match(html, /Identity verification is configured/);
-assert.match(html, /identityToken: async/);
-assert.match(html, /identity.user_id/);
+const identityProps = { bot: { id: 1, public_key: 'bot_test', identity_configured: true } };
+let identitySave;
+const identity = await pageHarness('resources/js/Components/IntegrationIdentitySettings.jsx', 'IntegrationIdentitySettings', { onPut: (...args) => { identitySave = args; } });
+html = identity.render(identityProps);
+assert.match(html, /Secret saved/);
+assert.doesNotMatch(html, /<form|id="identity_secret"/, 'identity setup must stay closed until requested');
+identity.button('Replace secret').onClick();
+html = identity.render(identityProps);
+assert.match(html, /role="dialog"/);
 assert.match(html, /id="identity_secret"/);
-const identityAgent = await pageHarness('resources/js/Components/WidgetIdentitySettings.jsx', 'WidgetIdentitySettings', {
-    usePage: () => ({ props: { auth: { capabilities: { configure: false } } } }),
-});
-assert.equal(identityAgent.render({ bot: { id: 1, public_key: 'bot_test' } }), '');
+assert.match(identity.control('identity_secret').value, /^[a-f0-9]{64}$/, 'opening setup automatically generates a secure secret');
+assert.equal(identity.button('Generate secret'), undefined, 'generation must not require another step');
+const generatedSecret = identity.control('identity_secret').value;
+identity.button('Cancel').onClick();
+identity.render(identityProps);
+identity.button('Replace secret').onClick();
+identity.render(identityProps);
+assert.notEqual(identity.control('identity_secret').value, generatedSecret, 'reopening replacement generates a fresh secret');
+identity.control('identity_secret').onChange({ target: { value: 'new-secret' } });
+identity.render(identityProps);
+assert.equal(identity.control('identity_secret').value, 'new-secret', 'users can replace the generated value');
+identity.controls().find((control) => control.tag === 'form').onSubmit({ preventDefault() {} });
+assert.equal(identitySave[0], '/routes/bots.integrations.identity.update');
+identitySave[1].onSuccess();
+assert.doesNotMatch(identity.render(identityProps), /<form/, 'successful saves close the modal');
+assert.doesNotMatch(widget.render(props), /Logged-in user|identity_secret/, 'widget installation must no longer include identity settings');
+
+const integrationsProps = { integrationTypes: [{ value: 'webhook', label: 'Webhook' }] };
+const integrationPage = { bot: { ...identityProps.bot, integrations: [{ id: 2, name: 'Orders', type: 'webhook', config: { requires_identity: true } }] }, auth: { capabilities: { configure: true } } };
+const integrations = await pageHarness('resources/js/Components/BotIntegrationsSection.jsx', 'BotIntegrationsSection', { usePage: () => ({ props: integrationPage }) });
+html = integrations.render(integrationsProps);
+assert.doesNotMatch(html, /<form/, 'integration forms must be inside closed modals');
+assert.ok(integrations.button('How to test'), 'protected webhooks must explain authenticated testing');
+integrations.button('Add integration').onClick();
+html = integrations.render(integrationsProps);
+assert.match(html, /role="dialog"/);
+assert.match(html, /integration_bearer/);
+assert.match(html, /Shared across users/);
+integrations.button('Cancel').onClick();
+assert.doesNotMatch(integrations.render(integrationsProps), /<form/);
+integrationPage.auth.capabilities.configure = false;
+assert.equal(integrations.render(integrationsProps), '');
+
+const docs = await pageHarness('resources/js/Components/IntegrationDocumentation.jsx', 'IntegrationDocumentation');
+html = docs.render({ ...identityProps, topic: 'identity' });
+assert.match(html, /Prompt for your coding agent/);
+assert.match(html, /identityToken: async/);
+assert.match(html, /aud.*bot_test/);
+assert.match(html, /COREBOT_IDENTITY_SECRET/);
+html = docs.render({ ...identityProps, topic: 'webhook' });
+assert.match(html, /Authorization: Bearer/);
+assert.match(html, /identity.user_id/);
+assert.match(html, /authorize the requested action/);
 const cards = await pageHarness('resources/js/Components/ChatCatalogCards.jsx', 'ChatCatalogCards', { URL });
 html = cards.render({ catalogs: [{ type: 'catalog', items: [{ title: '<script>bad</script>', url: 'javascript:bad', image_url: 'data:bad' }, { title: 'Book', url: 'https://example.com/book', price: '$19' }] }] });
 assert.ok(!html.includes('<script>'));

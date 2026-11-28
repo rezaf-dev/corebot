@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateWidgetConfigRequest;
-use App\Http\Requests\Admin\UpdateWidgetIdentityRequest;
 use App\Models\Bot;
 use App\Support\Localization;
 use App\Support\TenantAccess;
@@ -33,7 +32,7 @@ class WidgetInstallController extends Controller
         $bots = $access->scope(Bot::query(), auth()->user())
             ->where('status', 'active')
             ->orderBy('name')
-            ->get(['id', 'name', 'public_key', 'widget_config', 'welcome_message', 'fallback_message', 'identity_secret']);
+            ->get(['id', 'name', 'public_key', 'widget_config', 'welcome_message', 'fallback_message']);
 
         $languageSettings = $localization->settings();
         $languages = array_values(array_filter($localization->availableLanguages(), fn (array $language): bool => in_array($language['code'], $languageSettings['enabled_locales'], true)));
@@ -50,7 +49,6 @@ class WidgetInstallController extends Controller
                 'id' => $bot->id,
                 'name' => $bot->name,
                 'public_key' => $bot->public_key,
-                'identity_configured' => filled($bot->identity_secret),
                 'widget_url' => $widgetAsset->url($bot),
                 'widget_config' => $bot->resolvedWidgetConfig(),
                 'welcome_message' => $bot->welcome_message,
@@ -66,14 +64,6 @@ class WidgetInstallController extends Controller
             'positions' => WidgetConfig::positions(),
             'icons' => WidgetConfig::icons(),
         ]);
-    }
-
-    public function updateIdentity(UpdateWidgetIdentityRequest $request, Bot $bot, TenantAccess $access): RedirectResponse
-    {
-        $access->ensureCanAccess($request->user(), $bot);
-        $bot->update($request->validated());
-
-        return back()->with('success', 'Identity signing secret saved. Existing identity tokens must be renewed.');
     }
 
     public function update(UpdateWidgetConfigRequest $request, Bot $bot, TenantAccess $access): RedirectResponse

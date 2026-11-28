@@ -1,4 +1,8 @@
 import { t } from '@/localization';
+import IntegrationDocumentation from '@/Components/IntegrationDocumentation';
+import IntegrationIdentitySettings from '@/Components/IntegrationIdentitySettings';
+import Modal from '@/Components/Modal';
+import { DialogTitle } from '@headlessui/react';
 import Checkbox from '@/Components/Checkbox';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
@@ -19,19 +23,22 @@ const EMPTY_INTEGRATION = {
 };
 
 export default function BotIntegrationsSection({ integrationTypes }) {
-    const { errors, bot } = usePage().props;
+    const { errors, bot, auth } = usePage().props;
     const integrations = bot?.integrations ?? [];
     const [editingId, setEditingId] = useState(null);
+    const [help, setHelp] = useState(null);
 
     const form = useForm({ ...EMPTY_INTEGRATION });
 
     const startCreate = () => {
+        form.clearErrors();
         setEditingId('new');
         form.reset();
         form.setData({ ...EMPTY_INTEGRATION });
     };
 
     const startEdit = (integration) => {
+        form.clearErrors();
         setEditingId(integration.id);
         form.setData({
             type: integration.type,
@@ -54,6 +61,7 @@ export default function BotIntegrationsSection({ integrationTypes }) {
     const cancelEdit = () => {
         setEditingId(null);
         form.reset();
+        form.clearErrors();
     };
 
     const submit = (e) => {
@@ -91,6 +99,8 @@ export default function BotIntegrationsSection({ integrationTypes }) {
     const showEmail = form.data.type === 'send_email';
     const showMethod = form.data.type === 'webhook';
 
+    if (!auth.capabilities.configure) return null;
+
     return (
         <section className="rounded-lg bg-white p-6 shadow dark:bg-gray-800">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -102,6 +112,10 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                     <SecondaryButton type="button" onClick={startCreate} className="!normal-case !tracking-normal">{t("Add integration")}</SecondaryButton>
                 )}
             </div>
+
+            <IntegrationIdentitySettings bot={bot} onHelp={() => setHelp({ topic: 'identity' })} />
+            <SecondaryButton type="button" onClick={() => setHelp({ topic: 'webhook' })}>{t('Webhook setup guide')}</SecondaryButton>
+            <IntegrationDocumentation bot={bot} topic={help?.topic} integration={help?.integration} onClose={() => setHelp(null)} />
 
             <InputError message={errors?.integration_test} className="mt-4" />
 
@@ -121,11 +135,15 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                                     )}
                                 </p>
                                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                                    {integration.type} · {integration.tool_name || `integration_${integration.id}`}
+                                    {integration.type}{integration.config?.requires_identity ? ` · ${t('Requires logged-in user')}` : ''}
                                 </p>
                             </div>
                             <div className="flex flex-wrap gap-2">
-                                <SecondaryButton type="button" onClick={() => testConnection(integration)} className="!normal-case !tracking-normal">{t("Test")}</SecondaryButton>
+                                {integration.config?.requires_identity ? (
+                                    <SecondaryButton type="button" onClick={() => setHelp({ topic: 'webhook', integration })}>{t('How to test')}</SecondaryButton>
+                                ) : (
+                                    <SecondaryButton type="button" onClick={() => testConnection(integration)} className="!normal-case !tracking-normal">{t("Test")}</SecondaryButton>
+                                )}
                                 <SecondaryButton type="button" onClick={() => startEdit(integration)} className="!normal-case !tracking-normal">{t("Edit")}</SecondaryButton>
                                 <SecondaryButton type="button" onClick={() => remove(integration)} className="!normal-case !tracking-normal">{t("Remove")}</SecondaryButton>
                             </div>
@@ -134,15 +152,16 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                 </ul>
             )}
 
-            {editingId !== null && (
-                <form onSubmit={submit} className="mt-6 space-y-4 rounded-lg border border-gray-100 p-4 dark:border-gray-700">
+            <Modal show={editingId !== null} onClose={cancelEdit} closeable={!form.processing} maxWidth="2xl">
+                <form onSubmit={submit} className="space-y-4 overflow-y-auto p-6">
+                    <DialogTitle className="text-lg font-semibold text-gray-900 dark:text-white">{t(editingId === 'new' ? 'Add integration' : 'Edit integration')}</DialogTitle>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
                             <InputLabel htmlFor="integration_type" value={t("Type")} />
                             <select
                                 id="integration_type"
                                 value={form.data.type}
-                                onChange={(e) => form.setData('type', e.target.value)}
+                                onChange={(e) => form.setData({ ...form.data, type: e.target.value, config: { ...form.data.config, requires_identity: false } })}
                                 className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
                             >
                                 {integrationTypes.map((option) => (
@@ -199,22 +218,6 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                         </div>
                     )}
 
-                    {showMethod && (
-                        <div>
-                            <InputLabel htmlFor="integration_method" value={t("HTTP method")} />
-                            <select
-                                id="integration_method"
-                                value={form.data.config.method}
-                                onChange={(e) => form.setData('config', { ...form.data.config, method: e.target.value })}
-                                className="mt-1 block w-full rounded-md border-gray-300 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-                            >
-                                <option value="POST">{t("POST")}</option>
-                                <option value="PUT">{t("PUT")}</option>
-                                <option value="PATCH">{t("PATCH")}</option>
-                            </select>
-                        </div>
-                    )}
-
                     {showEmail && (
                         <div className="grid gap-4 sm:grid-cols-2">
                             <div>
@@ -241,22 +244,8 @@ export default function BotIntegrationsSection({ integrationTypes }) {
 
                     {(showUrl || form.data.type === 'http_get') && (
                         <div>
-                            <InputLabel htmlFor="integration_allowed_domains" value={t("Allowed domains (SSRF guard)")} />
-                            <textarea
-                                id="integration_allowed_domains"
-                                rows={2}
-                                value={form.data.allowed_domains}
-                                onChange={(e) => form.setData('allowed_domains', e.target.value)}
-                                placeholder="api.example.com"
-                                className="mt-1 block w-full font-mono text-sm rounded-md border-gray-300 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-                            />
-                            <InputError message={form.errors.allowed_domains} className="mt-1" />
-                        </div>
-                    )}
-
-                    {(showUrl || form.data.type === 'http_get') && (
-                        <div>
                             <InputLabel htmlFor="integration_bearer" value={t("Bearer token (optional)")} />
+                            <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">{t("Authenticates Corebot to your endpoint. Shared across users; your endpoint must validate it.")}</p>
                             <TextInput
                                 id="integration_bearer"
                                 type="password"
@@ -265,6 +254,7 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                                 className="mt-1 block w-full"
                                 placeholder={editingId !== 'new' ? t("Leave blank to keep existing") : ''}
                             />
+                            <InputError message={form.errors['credentials.bearer_token']} className="mt-1" />
                         </div>
                     )}
 
@@ -274,7 +264,8 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                                 <Checkbox checked={form.data.config.requires_identity} onChange={(event) => form.setData('config', { ...form.data.config, requires_identity: event.target.checked })} />
                                 <span className="text-sm text-gray-900 dark:text-white">{t('Requires logged-in user')}</span>
                             </label>
-                            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{t('Configure visitor identity on the Widget installation page. Webhooks receive verified identity.user_id separately from AI arguments. Your endpoint must authorize each action.')}</p>
+                            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{t('Corebot sends the verified user ID automatically. Your endpoint must check that user’s permissions.')}</p>
+                            {form.data.config.requires_identity && !bot.identity_configured && <p role="status" className="mt-2 text-xs text-amber-700 dark:text-amber-400">{t('Set up Logged-in user in Integrations before using this webhook.')}</p>}
                             <InputError message={form.errors['config.requires_identity']} className="mt-1" />
                         </div>
                     )}
@@ -284,10 +275,46 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                                 <Checkbox checked={form.data.config.display_response} onChange={(event) => form.setData('config', { ...form.data.config, display_response: event.target.checked })} />
                                 <span className="text-sm text-gray-900 dark:text-white">{t('Display catalog cards from response')}</span>
                             </label>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">{t('Return this JSON from your endpoint to show books, products, or other items. Up to 12 items per catalog; links and images must use HTTP or HTTPS.')}</p>
-                            <pre className="max-h-72 overflow-auto rounded-lg bg-gray-950 p-4 text-xs text-gray-100">{JSON.stringify({ chat: { type: 'catalog', title: 'Book catalog', items: [{ title: 'The Art of Reading', subtitle: 'Alex Morgan', description: 'A guide for curious readers.', price: '$19.00', image_url: 'https://example.com/book.jpg', url: 'https://example.com/books/1', button_label: 'View book' }] } }, null, 2)}</pre>
                             <InputError message={form.errors['config.display_response']} className="mt-1" />
                         </div>
+                    )}
+
+                    {showUrl && (
+                        <details className="space-y-4 text-sm text-gray-700 dark:text-gray-300">
+                            <summary className="cursor-pointer font-medium">{t('Advanced settings')}</summary>
+                            {showMethod && (
+                                <div>
+                                    <InputLabel htmlFor="integration_method" value={t("HTTP method")} />
+                                    <select
+                                        id="integration_method"
+                                        value={form.data.config.method}
+                                        onChange={(e) => form.setData('config', { ...form.data.config, method: e.target.value })}
+                                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                                    >
+                                        <option value="POST">{t("POST")}</option>
+                                        <option value="PUT">{t("PUT")}</option>
+                                        <option value="PATCH">{t("PATCH")}</option>
+                                    </select>
+                                </div>
+                            )}
+
+                            {(showUrl || form.data.type === 'http_get') && (
+                                <div>
+                                    <InputLabel htmlFor="integration_allowed_domains" value={t("Allowed domains (optional)")} />
+                                    <textarea
+                                        id="integration_allowed_domains"
+                                        rows={2}
+                                        value={form.data.allowed_domains}
+                                        onChange={(e) => form.setData('allowed_domains', e.target.value)}
+                                        placeholder="api.example.com"
+                                        className="mt-1 block w-full font-mono text-sm rounded-md border-gray-300 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                                    />
+                                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{t("Leave blank to use the endpoint’s domain.")}</p>
+                                    <InputError message={form.errors.allowed_domains} className="mt-1" />
+                                </div>
+                            )}
+
+                        </details>
                     )}
 
                     <label className="flex items-center gap-3">
@@ -302,10 +329,10 @@ export default function BotIntegrationsSection({ integrationTypes }) {
                         <PrimaryButton disabled={form.processing}>
                             {editingId === 'new' ? t("Add integration") : t("Save integration")}
                         </PrimaryButton>
-                        <SecondaryButton type="button" onClick={cancelEdit} className="!normal-case !tracking-normal">{t("Cancel")}</SecondaryButton>
+                        <SecondaryButton type="button" disabled={form.processing} onClick={cancelEdit} className="!normal-case !tracking-normal">{t("Cancel")}</SecondaryButton>
                     </div>
                 </form>
-            )}
+            </Modal>
         </section>
     );
 }

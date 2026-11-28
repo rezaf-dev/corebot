@@ -51,6 +51,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/ai-settings/test', [AiSettingsController::class, 'test'])->name('ai-settings.test');
 
     Route::resource('bots', BotController::class)->except(['show']);
+    Route::put('/bots/{bot}/integrations/identity', [BotIntegrationController::class, 'updateIdentity'])->name('bots.integrations.identity.update');
     Route::post('bots/{bot}/integrations', [BotIntegrationController::class, 'store'])->name('bots.integrations.store');
     Route::put('bots/{bot}/integrations/{integration}', [BotIntegrationController::class, 'update'])->name('bots.integrations.update');
     Route::delete('bots/{bot}/integrations/{integration}', [BotIntegrationController::class, 'destroy'])->name('bots.integrations.destroy');
@@ -73,7 +74,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/conversations/{conversation}', [ConversationController::class, 'destroy'])->name('conversations.destroy');
 
     Route::get('/widget-install', WidgetInstallController::class)->name('widget.install');
-    Route::put('/widget-install/{bot}/identity', [WidgetInstallController::class, 'updateIdentity'])->name('widget.identity.update');
     Route::put('/widget-install/{bot}', [WidgetInstallController::class, 'update'])->name('widget.install.update');
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

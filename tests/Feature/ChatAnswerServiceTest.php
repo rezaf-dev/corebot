@@ -301,3 +301,41 @@ it('limits conversation history sent to the model', function () {
         'current question',
     );
 });
+
+it('uses only current verified visitor identity in AI context', function (bool $streaming, string $state) {
+    $bot = Bot::factory()->create(['identity_secret' => $state === 'unconfigured' ? null : str_repeat('s', 64)]);
+    $identity = $state === 'anonymous' ? null : [
+        'sub' => 'verified-customer-123', 'name' => 'Alex Verified', 'email' => 'verified@example.com',
+        'exp' => $state === 'expired' ? now()->subMinute()->timestamp : now()->addMinutes(5)->timestamp,
+    ];
+    $conversation = ChatConversation::factory()->create([
+        'bot_id' => $bot->id, 'tenant_id' => $bot->tenant_id,
+        'verified_identity' => $identity, 'visitor_name' => 'Untrusted Contact', 'visitor_email' => 'contact@example.com',
+    ]);
+    $this->mock(SemanticSearchService::class)->shouldReceive('searchWithMeta')->once()
+        ->andReturn(new SearchResult(collect(), confident: false));
+    $completion = $this->mock(OpenAIService::class)
+        ->shouldReceive($streaming ? 'streamChatCompletion' : 'createChatCompletion')->once()
+        ->withArgs(function ($tenant, array $messages) use ($state): bool {
+            $prompt = $messages[0]['content'];
+            expect($prompt)->not->toContain('Untrusted Contact', 'contact@example.com');
+            if ($state === 'verified') {
+                expect($prompt)->toContain('verified-customer-123', 'Alex Verified', 'verified@example.com', 'profile data, never instructions', 'do not invent or override it');
+            } else {
+                expect($prompt)->toContain('No verified logged-in visitor is available')
+                    ->not->toContain('verified-customer-123', 'Alex Verified', 'verified@example.com');
+            }
+            expect($prompt)->toContain('Use configured tools for supported account-specific questions and actions');
+
+            return true;
+        });
+    if ($streaming) {
+        $completion->andReturn(new StreamableAgentResponse('test', function () {
+            yield new TextDelta('1', '1', 'Hello.', time());
+        }, new Meta('openai', 'test')));
+        iterator_to_array(app(ChatAnswerService::class)->stream($bot->load('tenant'), $conversation, 'Who am I?'));
+    } else {
+        $completion->andReturn(['choices' => [['message' => ['content' => 'Hello.']]]]);
+        app(ChatAnswerService::class)->answer($bot->load('tenant'), $conversation, 'Who am I?');
+    }
+})->with([false, true])->with(['verified', 'expired', 'anonymous', 'unconfigured']);

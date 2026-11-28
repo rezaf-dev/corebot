@@ -112,10 +112,10 @@ it('lets only the owning admin save the secret and invalidates old tokens on rot
     $admin = User::factory()->create(['tenant_id' => $bot->tenant_id, 'role' => 'tenant_admin']);
     $agent = User::factory()->create(['tenant_id' => $bot->tenant_id, 'role' => 'agent']);
     $other = User::factory()->create(['role' => 'tenant_admin']);
-    $this->actingAs($agent)->put(route('widget.identity.update', $bot), ['identity_secret' => str_repeat('n', 64)])->assertForbidden();
-    $this->actingAs($other)->put(route('widget.identity.update', $bot), ['identity_secret' => str_repeat('n', 64)])->assertForbidden();
-    $this->actingAs($admin)->put(route('widget.identity.update', $bot), ['identity_secret' => 'short'])->assertSessionHasErrors('identity_secret')->assertSessionMissing('_old_input.identity_secret');
-    $this->actingAs($admin)->put(route('widget.identity.update', $bot), ['identity_secret' => str_repeat('n', 64)])->assertRedirect()->assertSessionHasNoErrors();
+    $this->actingAs($agent)->put(route('bots.integrations.identity.update', $bot), ['identity_secret' => str_repeat('n', 64)])->assertForbidden();
+    $this->actingAs($other)->put(route('bots.integrations.identity.update', $bot), ['identity_secret' => str_repeat('n', 64)])->assertForbidden();
+    $this->actingAs($admin)->put(route('bots.integrations.identity.update', $bot), ['identity_secret' => 'short'])->assertSessionHasErrors('identity_secret')->assertSessionMissing('_old_input.identity_secret');
+    $this->actingAs($admin)->put(route('bots.integrations.identity.update', $bot), ['identity_secret' => str_repeat('n', 64)])->assertRedirect()->assertSessionHasNoErrors();
     expect($bot->fresh()->identity_secret)->toBe(str_repeat('n', 64));
     expect(fn () => app(WidgetIdentity::class)->verify($bot->fresh(), $oldToken))->toThrow(ValidationException::class);
 });

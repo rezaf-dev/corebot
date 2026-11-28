@@ -1,6 +1,5 @@
 import { t } from '@/localization';
 import { resolveWidgetText } from '@/widget-settings';
-import WidgetIdentitySettings from '@/Components/WidgetIdentitySettings';
 import InputError from '@/Components/InputError';
 import Checkbox from '@/Components/Checkbox';
 import InputLabel from '@/Components/InputLabel';
@@ -174,7 +173,6 @@ export default function Install({ bots, defaults, positions, icons, languages = 
                             <pre className="mt-4 max-h-64 overflow-auto rounded-lg bg-gray-950 p-4 text-xs text-gray-100">{snippet}</pre>
                             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{t("Save before installing. The widget loads your saved settings.")}</p>
                         </section>
-                        <WidgetIdentitySettings key={selectedBot.id} bot={selectedBot} />
                     </aside>
                     <form onSubmit={submit} className="space-y-6">
                         <section id="widget-text-settings" className="rounded-lg bg-white p-6 shadow dark:bg-gray-800">

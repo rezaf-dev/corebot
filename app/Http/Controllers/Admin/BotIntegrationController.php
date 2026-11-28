@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreBotIntegrationRequest;
 use App\Http\Requests\Admin\UpdateBotIntegrationRequest;
+use App\Http\Requests\Admin\UpdateWidgetIdentityRequest;
 use App\Models\Bot;
 use App\Models\BotIntegration;
 use App\Services\Integrations\IntegrationExecutor;
@@ -14,6 +15,14 @@ use Illuminate\Http\Request;
 
 class BotIntegrationController extends Controller
 {
+    public function updateIdentity(UpdateWidgetIdentityRequest $request, Bot $bot, TenantAccess $access): RedirectResponse
+    {
+        $access->ensureCanAccess($request->user(), $bot);
+        $bot->update($request->validated());
+
+        return back()->with('success', 'Identity signing secret saved. Existing identity tokens must be renewed.');
+    }
+
     public function store(
         StoreBotIntegrationRequest $request,
         Bot $bot,
