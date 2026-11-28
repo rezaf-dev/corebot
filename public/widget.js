@@ -484,6 +484,21 @@ function createWidgetLocalization(initial) {
         },
     };
 }
+function preferredWidgetLocale(script, state, localization) {
+    const normalize = (value) => typeof value === 'string' ? value.trim().replace(/_/g, '-').toLowerCase() : '';
+    const hostLocale = normalize(script?.dataset?.locale) || normalize(document.documentElement.lang);
+    const candidates = [hostLocale, state.locale, ...(hostLocale ? [] : (navigator.languages || [navigator.language]))];
+    const enabled = localization?.enabled_locales;
+    for (const candidate of candidates) {
+        const locale = normalize(candidate);
+        if (!locale) continue;
+        if (!enabled) return locale.split('-')[0];
+        const match = enabled.find((code) => code.toLowerCase() === locale)
+            || enabled.find((code) => code.toLowerCase() === locale.split('-')[0]);
+        if (match) return match;
+        if (candidate === hostLocale) return undefined;
+    }
+}
 /* LOCALIZATION_HELPERS_END */
 
 (function () {
@@ -497,7 +512,7 @@ function createWidgetLocalization(initial) {
     const apiBase = serverBootstrap?.api_base || resolveApiBase(script);
     const storageKey = 'crm_ai_bot_' + botKey;
     const state = JSON.parse(localStorage.getItem(storageKey) || '{}');
-    const initialPreferredLocale = state.locale || script?.dataset.locale;
+    const initialPreferredLocale = preferredWidgetLocale(script, state, serverBootstrap?.localization);
     let identityRevision = 0;
     let identityProvider = (window.CorebotSettings?.[botKey] || window.CorebotSettings)?.identityToken || null;
     window.Corebot = window.Corebot || {};
@@ -611,6 +626,14 @@ function createWidgetLocalization(initial) {
         applyRemoteConfig({ ...serverBootstrap, defer_initial_open: Boolean(initialPreferredLocale) });
     }
     loadRemoteConfig(initialPreferredLocale).then(applyRemoteConfig);
+
+    const hostLanguageObserver = new MutationObserver(() => {
+        delete state.locale;
+        localStorage.setItem(storageKey, JSON.stringify(state));
+        loadRemoteConfig(preferredWidgetLocale(script, state, serverBootstrap?.localization)).then(applyRemoteConfig);
+    });
+    hostLanguageObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+    if (script) hostLanguageObserver.observe(script, { attributes: true, attributeFilter: ['data-locale'] });
 
     languageSelect.addEventListener('change', async () => {
         if (isLoading || isStarting || isChangingLanguage) return;
