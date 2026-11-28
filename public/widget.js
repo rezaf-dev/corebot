@@ -454,15 +454,18 @@ function catalogMarkup(catalogs) {
             const image = catalogWebUrl(item.image_url);
             const url = catalogWebUrl(item.url);
             const text = (key, tag, css) => typeof item[key] === 'string' ? '<' + tag + ' class="' + css + '">' + escapeHtml(item[key]) + '</' + tag + '>' : '';
+            const attributes = item.attributes && typeof item.attributes === 'object' ? Object.entries(item.attributes).slice(0, 6).filter(([label, value]) => typeof value === 'string').map(([label, value]) => '<div><dt>' + escapeHtml(label) + '</dt><dd>' + escapeHtml(value) + '</dd></div>').join('') : '';
+            const actions = Array.isArray(item.actions) ? item.actions.slice(0, 3).filter((action) => action?.type === 'reply' && typeof action.label === 'string' && typeof action.message === 'string' && action.message.trim() && action.message.length <= 500).map((action) => '<button type="button" class="crm-ai-reply-action" data-reply="' + encodeURIComponent(action.message) + '">' + escapeHtml(action.label) + '</button>').join('') : '';
             return '<article class="crm-ai-catalog-card">'
                 + (image ? '<img class="crm-ai-catalog-image" src="' + escapeHtml(image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '')
                 + '<div class="crm-ai-catalog-details">' + text('title', 'h4', 'crm-ai-catalog-item-title')
                 + text('subtitle', 'p', 'crm-ai-catalog-subtitle') + text('description', 'p', 'crm-ai-catalog-description')
                 + text('price', 'p', 'crm-ai-catalog-price')
+                + (attributes ? '<dl class="crm-ai-catalog-attributes">' + attributes + '</dl>' : '')
                 + (url ? '<a class="crm-ai-catalog-link" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(typeof item.button_label === 'string' ? item.button_label : item.title) + '</a>' : '')
-                + '</div></article>';
+                + '<div class="crm-ai-catalog-actions">' + actions + '</div></div></article>';
         }).join('');
-        return '<section class="crm-ai-catalog">' + title + items + '</section>';
+        return '<section class="crm-ai-catalog">' + title + '<div class="crm-ai-catalog-grid">' + items + '</div>' + (typeof catalog.notice === 'string' ? '<p class="crm-ai-catalog-subtitle">' + escapeHtml(catalog.notice) + '</p>' : '') + '</section>';
     }).join('');
 }
 /* CATALOG_HELPERS_END */
@@ -2400,8 +2403,13 @@ function preferredWidgetLocale(script, state, localization) {
             .crm-ai-catalogs { display: grid; gap: 12px; margin-top: 10px; min-width: 0; }
             .crm-ai-catalog { display: grid; gap: 10px; }
             .crm-ai-catalog-title, .crm-ai-catalog-item-title, .crm-ai-catalog-price { font-weight: 600; margin: 0; }
-            .crm-ai-catalog-card { display: flex; gap: 12px; padding: 12px; background: var(--crm-surface); border: 1px solid var(--crm-border); border-radius: 12px; overflow: hidden; }
-            .crm-ai-catalog-image { width: 64px; height: 90px; object-fit: cover; border-radius: 5px; flex-shrink: 0; }
+            .crm-ai-catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; }
+            .crm-ai-catalog-attributes { margin: 0; }
+            .crm-ai-catalog-attributes dt { color: var(--crm-muted); }
+            .crm-ai-catalog-attributes dd { margin: 0; }
+            .crm-ai-catalog-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+            .crm-ai-catalog-card { display: flex; flex-direction: column; gap: 12px; padding: 12px; background: var(--crm-surface); border: 1px solid var(--crm-border); border-radius: 12px; overflow: hidden; }
+            .crm-ai-catalog-image { width: 100%; height: 150px; object-fit: contain; border-radius: 5px; flex-shrink: 0; }
             .crm-ai-catalog-details { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
             .crm-ai-catalog-subtitle, .crm-ai-catalog-description { margin: 0; color: var(--crm-muted); }
             .crm-ai-catalog-link { color: var(--crm-accent); font-weight: 600; }

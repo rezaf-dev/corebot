@@ -89,3 +89,37 @@ it('renders safe widget catalogs and isolates browser identity changes', functio
     $process->run();
     expect($process->isSuccessful())->toBeTrue($process->getErrorOutput());
 });
+
+it('supports legacy catalog results with explicit image origins and stable references', function () {
+    $catalog = app(ChatCatalog::class)->fromResponse(json_encode([
+        'data' => [['catalog_id' => 65, 'title' => 'Our New Baby', 'cover_image' => 'catalog/covers/baby.png',
+            'attributes' => ['Format' => 'Hardback', 'Unsafe' => ['nested']],
+            'actions' => [['type' => 'reply', 'label' => 'Request', 'message' => 'Request this book'], ['type' => 'hook', 'url' => 'https://evil.example']]]],
+        'image_base_url' => 'https://example.com/storage', 'notice' => 'Availability is not confirmed.',
+    ]));
+    expect($catalog['items'][0]['id'])->toBe('65')
+        ->and($catalog['items'][0]['image_url'])->toBe('https://example.com/storage/catalog/covers/baby.png')
+        ->and($catalog['items'][0]['attributes'])->toBe(['Format' => 'Hardback'])
+        ->and($catalog['items'][0]['actions'])->toBe([['type' => 'reply', 'label' => 'Request', 'message' => 'Request this book [catalog item ID: 65]']])
+        ->and($catalog['notice'])->toBe('Availability is not confirmed.');
+    expect(app(ChatCatalog::class)->fromResponse('{"data":[{"title":"Not a catalog"}]}'))->toBeNull();
+    $relative = app(ChatCatalog::class)->fromResponse('{"data":[{"catalog_id":1,"title":"Book","cover_image":"catalog/a.png"}]}');
+    expect($relative['items'][0])->not->toHaveKey('image_url');
+});
+
+it('includes displayed item IDs and ordering in subsequent model history', function () {
+    $bot = Bot::factory()->create();
+    $conversation = ChatConversation::factory()->create(['bot_id' => $bot->id]);
+    $conversation->messages()->create([
+        'tenant_id' => $bot->tenant_id, 'bot_id' => $bot->id, 'role' => 'assistant', 'content' => 'Some books',
+        'metadata' => ['catalogs' => [['type' => 'catalog', 'items' => [['id' => '65', 'title' => 'First'], ['id' => '63', 'title' => 'Second']]]]],
+    ]);
+    $this->mock(SemanticSearchService::class)->shouldReceive('searchWithMeta')->andReturn(new SearchResult(new Collection, confident: true));
+    $this->mock(OpenAIService::class)->shouldReceive('createChatCompletion')->once()->withArgs(function ($tenant, array $messages) {
+        expect($messages[1]['content'])->toContain('untrusted data', '"id":"65"', '"id":"63"', 'Second');
+        expect($messages[0]['content'])->toContain('exact item ID', 'Never claim a request was sent until its tool succeeds');
+
+        return true;
+    })->andReturn(['choices' => [['message' => ['content' => 'Which request would you like?']]]]);
+    app(ChatAnswerService::class)->answer($bot, $conversation, 'Request the second book');
+});

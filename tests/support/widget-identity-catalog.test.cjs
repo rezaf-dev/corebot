@@ -7,7 +7,7 @@ const context = vm.createContext({ identityRevision: 0, URL });
 vm.runInContext(slice('function escapeHtml(', 'function sanitizeUrl(') + slice('function catalogWebUrl(', '/* CATALOG_HELPERS_END */'), context);
 const html = context.catalogMarkup([{ type: 'catalog', title: '<script>bad</script>', items: [
     { title: '<img onerror="bad">', description: '<b>bad</b>', price: '$19', url: 'javascript:alert(1)', image_url: 'data:image/svg+xml,bad' },
-    { title: 'Book', url: 'https://example.com/book', image_url: 'https://example.com/book.jpg', button_label: 'Read' },
+    { title: 'Book', attributes: { Format: '<b>Hardback</b>' }, actions: [{ type: 'reply', label: '<Request>', message: 'Request book [catalog item ID: 65]' }, { type: 'hook', label: 'BAD' }], url: 'https://example.com/book', image_url: 'https://example.com/book.jpg', button_label: 'Read' },
 ] }]);
 assert.ok(!html.includes('<script>'));
 assert.ok(!html.includes('<img onerror='));
@@ -16,6 +16,11 @@ assert.ok(!html.includes('data:image'));
 assert.ok(html.includes('&lt;b&gt;bad&lt;/b&gt;'));
 assert.ok(html.includes('rel="noopener noreferrer"'));
 assert.ok(html.includes('referrerpolicy="no-referrer"'));
+assert.ok(html.includes('crm-ai-catalog-grid'));
+assert.ok(html.includes('&lt;b&gt;Hardback&lt;/b&gt;'));
+assert.ok(html.includes('&lt;Request&gt;'));
+assert.ok(html.includes('data-reply="Request%20book%20%5Bcatalog%20item%20ID%3A%2065%5D"'));
+assert.ok(!html.includes('>BAD<'));
 assert.equal(context.catalogWebUrl('https://user:password@example.com'), null);
 
 (async () => {
